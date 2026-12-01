@@ -9,7 +9,7 @@ RUN go mod download
 COPY . .
 
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -tags nogui -trimpath \
+RUN CGO_ENABLED=0 go build -tags nogui,grpcnotrace -trimpath \
       -ldflags "-s -w -X main.version=${VERSION}" -o /out/tiny-magpie . \
     && mkdir -p /config/home /config/cache /config/data /config/state
 
@@ -18,10 +18,13 @@ RUN CGO_ENABLED=0 go build -tags nogui -trimpath \
 # installs is a glibc binary that needs a full system's loader and
 # libraries. distroless with a copied curl ran the installer, but Cursor's
 # cursor-agent then failed with "cannot execute: required file not found".
-# Debian 12 has the glibc, libgcc and libstdc++ the plugins' Bun needs too,
-# and bash for a NAS panel's terminal. nonroot keeps distroless's uid 65532,
+# Debian has the glibc, libgcc and libstdc++ the plugins' Bun needs too,
+# and bash for a NAS panel's terminal. Debian 13, not 12: an npm package's
+# own binary built on a newer system needs glibc 2.38 or later, and Debian
+# 12's 2.36 crashed an MCP server's Rust binary at once (Passings_z on X,
+# "GLIBC_2.38 not found"); 13 has 2.41. nonroot keeps distroless's uid 65532,
 # so a volume made by an older image stays writable.
-FROM debian:12-slim
+FROM debian:13-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \

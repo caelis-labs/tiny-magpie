@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yetone/magpie/internal/plugin"
 	"os"
 	"slices"
 	"strings"
@@ -110,9 +111,33 @@ func Main(v string) {
 		if msg := err.Error(); msg != "" {
 			fmt.Fprintln(os.Stderr, "magpie:", msg)
 		}
-		endProcess(code)
+		exit(code)
 	}
-	endProcess(0)
+	exit(0)
+}
+
+// exit ends magpie with code, every plugin host it started ended and
+// waited for first: a host whose stdin closes leaves only once its calls
+// are answered, and one still asking a browser-backed plugin for its
+// models outlived the command that started it, its Chrome profiles held
+// (#7146).
+func exit(code int) {
+	plugin.EndHosts()
+	endProcess(code)
+}
+
+func servesPages(args []string) bool {
+	if len(args) == 0 {
+		return true
+	}
+	if strings.HasPrefix(strings.ToLower(args[0]), provider.Scheme+":") {
+		return hasGUI
+	}
+	switch args[0] {
+	case "web", "serve", "tray", "app", "gui", "panel", "-Embedding":
+		return true
+	}
+	return false
 }
 
 func run(args []string) error {
@@ -120,9 +145,14 @@ func run(args []string) error {
 	// files written, which its save no longer waits for; and a test's run
 	// leaves catalog.Changed as it found it
 	was := catalog.Changed
+	// a command that does its work and ends asks no plugin for its list
+	// in the background: that ask started a plugin host the command left
+	// behind as it exited, beside the running gateway's (#7146)
+	listed := plugin.ListInBackground(servesPages(args))
 	defer func() {
 		agent.SyncCatalogSettled()
 		catalog.Changed = was
+		plugin.ListInBackground(listed)
 	}()
 	if len(args) == 2 && args[0] == agent.DryRunArg {
 		// Upstream disconnect preview executes against a copied temporary home.
@@ -175,6 +205,7 @@ func run(args []string) error {
 	// Keep upstream model lists current for agents connected through the GUI.
 	catalog.Changed = agent.SyncCatalog
 	gateway.StandIn = agent.StandIn
+	gateway.SetToGroup = agent.SetToGroup
 	gateway.CodexOwnOnly = agent.CodexOwnOnly
 	// Keep only Tiny's private Claude subscription binary current.
 	gateway.WhileServing = append(gateway.WhileServing, claudecode.KeepCurrent)
@@ -465,7 +496,12 @@ func list(agents []*agent.Agent, detectedOnly bool, dimFrom int) error {
 			}
 			r.vals = strings.Join(parts, label.Render("  ·  "))
 			// through magpie for account failover while not connected (#1385)
-			if said := a.FailoverSaid(); said != "" {
+			// and on magpie through another app's gateway (agent.ThroughSaid)
+			said := a.FailoverSaid()
+			if said == "" {
+				said = a.ThroughSaid()
+			}
+			if said != "" {
 				r.vals += label.Render("  ·  " + said)
 			}
 			if a.Import != nil {

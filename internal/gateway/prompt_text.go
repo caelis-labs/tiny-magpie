@@ -97,6 +97,10 @@ const PromptKept = promptBodies
 // entry's text is there when withText; false when the request's body is no
 // longer kept, or its prompt can't be read.
 func (s *Server) PromptText(id int64, kind string, withText bool) (PromptText, bool) {
+	if HidesRequestText() {
+		s.forgetRequestText()
+		return PromptText{}, false
+	}
 	kb, ok := s.trace.keptBodyOf(id)
 	if !ok || !slices.Contains(partOrder, kind) {
 		return PromptText{}, false

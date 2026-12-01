@@ -186,12 +186,12 @@ func (u *updater) waitFor(gen int) {
 			last = b
 			u.told()
 		}
-		if !idleAt(b, time.Now()) {
-			continue
-		}
 		u.mu.Lock()
 		asked := u.waitAsked
 		u.mu.Unlock()
+		if !idleAt(b, time.Now()) {
+			continue
+		}
 		if !asked && inUseAt(time.Now()) {
 			continue
 		}

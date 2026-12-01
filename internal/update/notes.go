@@ -40,8 +40,6 @@ func NotesBetween(ctx context.Context, after, upto, lang string) ([]Note, error)
 	return Between(notes, after, upto), nil
 }
 
-// zhMarker is where a release's notes turn from English to Chinese: the
-// release workflow translates them and puts the Chinese below it.
 const zhMarker = "<!-- lang:zh -->"
 
 // InLang is a release's notes in lang, as the site cuts them (a site from

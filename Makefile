@@ -12,6 +12,15 @@ endif
 VERSION ?= $(or $(shell git describe --tags --always --dirty 2>/dev/null | tr -cd 'A-Za-z0-9._+-'),dev)
 LDFLAGS  = -s -w -X main.version=$(VERSION)
 TAGS     = production
+# Tags every build of the binary takes. grpcnotrace: sigstore's Rekor v2
+# client links gRPC, whose request tracing (golang.org/x/net/trace) renders
+# its /debug pages with html/template. A reachable template Execute calls
+# reflect's MethodByName with a name the linker can't know, so it keeps
+# every exported method of every type it can reach. Without it (and with
+# protobuf v1.36.12) the CLI is about 7.7MB smaller; the GUI's Wails
+# bindings still reach such a call. magpie never runs gRPC, and nothing
+# serves the /debug pages the tracing registers (lean_test.go).
+LEAN     = grpcnotrace
 TARGETS  = darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64 android/arm64
 
 # The GUI links the platform webview through cgo, so it is built natively.
@@ -35,13 +44,13 @@ endif
 .PHONY: build cli test test-ui app icons release release-cli release-windows release-linux clean dev dev-once
 
 build:
-	go build -tags "$(TAGS)" -trimpath -ldflags="$(LDFLAGS)" -o tiny-magpie .
+	go build -tags "$(TAGS) $(LEAN)" -trimpath -ldflags="$(LDFLAGS)" -o tiny-magpie .
 
 cli:
-	CGO_ENABLED=0 go build -tags nogui -trimpath -ldflags="$(LDFLAGS)" -o tiny-magpie .
+	CGO_ENABLED=0 go build -tags "nogui $(LEAN)" -trimpath -ldflags="$(LDFLAGS)" -o tiny-magpie .
 
 test:
-	go vet -tags "$(TAGS)" ./... && go test -tags "$(TAGS)" ./...
+	go vet -tags "$(TAGS) $(LEAN)" ./... && go test -tags "$(TAGS) $(LEAN)" ./...
 
 # Tiny's retained browser contracts; do not glob upstream-only product tests.
 test-ui:
@@ -97,7 +106,7 @@ release-cli:
 	@for t in $(TARGETS); do \
 		os=$${t%/*}; arch=$${t#*/}; ext=""; [ $$os = windows ] && ext=.exe; \
 		echo "  $$os/$$arch (cli)"; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -tags nogui -trimpath -ldflags="$(LDFLAGS)" -o dist/tiny-magpie-cli-$$os-$$arch$$ext . || exit 1; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -tags "nogui $(LEAN)" -trimpath -ldflags="$(LDFLAGS)" -o dist/tiny-magpie-cli-$$os-$$arch$$ext . || exit 1; \
 	done
 
 # The desktop app for Windows: the system WebView2 needs no cgo, so both
@@ -113,7 +122,7 @@ release-windows:
 		--file-version "$(or $(WINVER),0.0.0)" --product-version "$(or $(WINVER),0.0.0)"
 	@for arch in $(WINARCHES); do \
 		echo "  windows/$$arch (app)"; \
-		CGO_ENABLED=0 GOOS=windows GOARCH=$$arch go build -tags production -trimpath -ldflags="$(LDFLAGS) -H windowsgui" -o dist/tiny-magpie-windows-$$arch.exe . || exit 1; \
+		CGO_ENABLED=0 GOOS=windows GOARCH=$$arch go build -tags "production $(LEAN)" -trimpath -ldflags="$(LDFLAGS) -H windowsgui" -o dist/tiny-magpie-windows-$$arch.exe . || exit 1; \
 	done; rm -f rsrc_windows_*.syso
 
 # The desktop app for Linux links GTK 3 and WebKitGTK 4.1 through cgo, so it
@@ -121,7 +130,7 @@ release-windows:
 release-linux:
 	@mkdir -p dist
 	@echo "  linux/$(shell go env GOARCH) (app)"
-	@go build -tags "$(TAGS)" -trimpath -ldflags="$(LDFLAGS)" -o dist/tiny-magpie-linux-$(shell go env GOARCH) .
+	@go build -tags "$(TAGS) $(LEAN)" -trimpath -ldflags="$(LDFLAGS)" -o dist/tiny-magpie-linux-$(shell go env GOARCH) .
 
 clean:
 	rm -rf tiny-magpie tiny-magpie.exe tiny-magpie.app dist rsrc_windows_*.syso

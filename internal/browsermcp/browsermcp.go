@@ -16,6 +16,12 @@
 // it is.
 // `magpie mcp sessions` is the sessions' (gateway.SessionsMCPPath): what
 // was said in every agent's sessions on this computer.
+// `magpie mcp settings` is the settings' (gateway.SettingsMCPPath): how
+// magpie is set up, and its models' and routing settings changed.
+// `magpie mcp artifacts` is the artifacts' (gateway.ArtifactsMCPPath),
+// sent as memory's is, with the folder the agent started it in, which a
+// page's relative file_path is read from, and the agent's client name,
+// which its versions are recorded under.
 package browsermcp
 
 import (
@@ -129,9 +135,15 @@ func serveVision(in io.Reader, out io.Writer, base string) error {
 // the folder the agent started this in, and the client name its
 // initialize gave.
 func serveMemory(in io.Reader, out io.Writer, base, wd string) error {
+	b := &bridge{base: base, path: gateway.MemoryMCPPath, title: "Magpie Memory", client: &http.Client{Timeout: time.Minute}, out: out}
+	return relay(in, withFolder(b, wd))
+}
+
+// withFolder sends b's messages with wd and the client name its
+// initialize gave.
+func withFolder(b *bridge, wd string) *bridge {
 	var mu sync.Mutex
 	client := ""
-	b := &bridge{base: base, path: gateway.MemoryMCPPath, title: "Magpie Memory", client: &http.Client{Timeout: time.Minute}, out: out}
 	b.fix = func(body []byte) []byte {
 		// read in order, before the calls after it are passed on
 		if name := clientName(body); name != "" {
@@ -151,7 +163,7 @@ func serveMemory(in io.Reader, out io.Writer, base, wd string) error {
 			h.Set(gateway.MemoryClientHeader, client)
 		}
 	}
-	return relay(in, b)
+	return b
 }
 
 // clientName is the client's name an initialize message gives, "" for

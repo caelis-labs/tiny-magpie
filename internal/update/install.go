@@ -202,7 +202,7 @@ func writeErr(err error) error {
 }
 
 // exeName is what the installed copy is called.
-const exeName = "magpie.exe"
+const exeName = "tiny-magpie.exe"
 
 // installed is where magpie is installed: the folder the user chose, else
 // the default; ok is false when neither holds it, and to is then where
@@ -384,8 +384,7 @@ func copyBeside(exe, to string) (string, error) {
 // once the installed one has said it. When to can't be started, this one
 // runs on.
 func Forward(from, to string) error {
-	marker := filepath.Join(os.TempDir(), fmt.Sprintf("tiny-magpie-installed-%d", os.Getpid()))
-	os.Remove(marker)
+	marker := markerPath(fmt.Sprintf("tiny-magpie-installed-%d", os.Getpid()), to)
 	defer os.Remove(marker)
 	var env []string
 	for _, e := range os.Environ() {

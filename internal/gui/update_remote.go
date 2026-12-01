@@ -75,7 +75,7 @@ func remoteUpdateNote(id string, now time.Time) *remoteUpdateJSON {
 	default:
 		switch u.Why {
 		case "container":
-			j.Tip = "It runs in a container: pull the new image (docker pull ghcr.io/yetone/magpie:latest) and recreate the container."
+			j.Tip = "Update the container using its configured image."
 		case "package":
 			j.Tip = "{manager} installed it there: update it with {manager}."
 			if u.Command != "" {

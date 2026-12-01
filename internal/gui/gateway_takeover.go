@@ -101,6 +101,9 @@ func startHere() gatewayFixJSON {
 				if out.PID == 0 {
 					out.PID, out.Path = h.PID, h.Path
 				}
+				if h.Reserved && out.PID == 0 {
+					out.Reason = "reserved"
+				}
 			}
 		}
 	}

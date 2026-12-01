@@ -93,3 +93,164 @@ for (const engine of ['chromium', 'webkit']) {
   });
  }
 }
+
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine}: caption buttons belong only to the Windows desktop window`, async t => {
+    const page = await pageFor(t, engine, {viewport: {width: 800, height: 720}});
+    let web = false;
+    await page.addInitScript(() => Object.defineProperty(navigator, 'platform', {value: new URLSearchParams(location.search).get('platform')}));
+    const desktop = fixture('zh', 'light', [], {web: false});
+    const browserPage = fixture('zh', 'light', [], {web: true});
+    await page.route('**/*', route => (web ? browserPage : desktop)(route));
+    for (const [platform, mode, browser, visible] of [
+      ['MacIntel', 'panel', false, false],
+      ['Win32', 'panel', false, false],
+      ['Win32', 'window', true, false],
+      ['Win32', 'window', false, true],
+    ]) {
+      web = browser;
+      await page.goto('http://magpie.test/?mode=' + mode + '&platform=' + platform);
+      const caption = page.locator('#wincap');
+      assert.equal(await caption.isVisible(), visible, platform + ' ' + mode + ' web=' + web);
+      if (visible) {
+        const bounds = await caption.boundingBox();
+        assert.equal(bounds.y, 0);
+        assert.equal(bounds.x + bounds.width, 800);
+        assert.equal(await caption.locator('button:visible').count(), 3);
+      }
+    }
+  });
+}
+
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine}: a saved provider opens in the reduced editor`, async t => {
+    const page = await pageFor(t, engine, {viewport: {width: 920, height: 800}});
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/*', fixture('en', 'light', [], {web: true}));
+    await page.goto('http://magpie.test/?view=providers&edit=relay');
+    await page.locator('#modal .editor').waitFor({timeout: 6000});
+    assert.deepEqual(errors, []);
+  });
+
+  test(`${engine}: previewing a pasted routing group waits for an explicit import`, async t => {
+    const page = await pageFor(t, engine, {viewport: {width: 920, height: 800}});
+    page.setDefaultTimeout(6000);
+    const base = fixture('en', 'light', [], {web: true});
+    const actions = [];
+    const text = JSON.stringify({magpie: 'routing-group', version: 1, group: {id: 'portable', name: 'Portable', members: ['source/m']}});
+    await page.route('**/*', route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/groups/preview' || path === '/api/groups/import') {
+        const body = route.request().postDataJSON();
+        actions.push({path, text: body.text});
+        return route.fulfill({json: path.endsWith('/preview')
+          ? {text: body.text, plan: {name: 'Portable', members: [{shared: 'source/m', here: 'relay/m', same: ['relay/m']}]}}
+          : {groups: [], models: [], imported: {id: 'portable', name: 'Portable'}}});
+      }
+      return base(route);
+    });
+    await page.goto('http://magpie.test/?view=routing');
+    await page.locator('.rt-gimportbtn').click();
+    await page.locator('.rt-gimport-text').fill(text);
+    await page.locator('.rt-gimport-go').click();
+    await page.locator('.rt-gimp-m[data-shared="source/m"]').waitFor();
+    assert.deepEqual(actions, [{path: '/api/groups/preview', text}]);
+    await page.locator('.rt-gimport-go').click();
+    await page.locator('.rt-gimport-done').waitFor();
+    assert.deepEqual(actions, [{path: '/api/groups/preview', text}, {path: '/api/groups/import', text}]);
+  });
+}
+
+test('chromium: a settings refresh keeps the Passkey remove button and its result', async t => {
+  const page = await pageFor(t, 'chromium', {viewport: {width: 500, height: 850}});
+  page.setDefaultTimeout(6000);
+  const base = fixture('en', 'light', [], {web: true});
+  const saved = {id: 'fixture-id', name: 'Fixture', added: new Date().toISOString()};
+  let keys = [saved], delay = false;
+  let gotRead, resume;
+  const reading = new Promise(resolve => { gotRead = resolve; });
+  const wait = new Promise(resolve => { resume = resolve; });
+  await page.route('**/*', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/passkeys') {
+      const passkeys = keys;
+      if (delay) { gotRead(); await wait; }
+      return route.fulfill({json: {passkeys}});
+    }
+    if (path === '/api/passkeys/remove') {
+      assert.equal(route.request().postDataJSON().id, saved.id);
+      keys = [];
+      return route.fulfill({json: {passkeys: keys}});
+    }
+    return base(route);
+  });
+  try {
+    await page.goto('http://localhost/?view=settings');
+    await page.locator('#setTab-network').click();
+    const remove = page.locator('.passkey-remove');
+    await remove.waitFor();
+    delay = true;
+    assert.equal(await remove.evaluate(button => { window.renderPasskeys(); return button.isConnected; }), true);
+    await reading;
+    await remove.click();
+    await remove.waitFor({state: 'detached'});
+    const reply = page.waitForResponse(r => new URL(r.url()).pathname === '/api/passkeys');
+    resume();
+    await (await reply).finished();
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.equal(await remove.count(), 0);
+  } finally { resume(); }
+});
+
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine}: tray highlight stays behind the selected label on the first layout frame`, async t => {
+    const page = await pageFor(t, engine, {viewport: {width: 360, height: 480}, deviceScaleFactor: 2});
+    const base = fixture('zh', 'light', [], {web: false});
+    let release;
+    const quotasReady = new Promise(resolve => { release = resolve; });
+    await page.route('**/*', async route => {
+      if (new URL(route.request().url()).pathname !== '/api/usage/quotas') return base(route);
+      await quotasReady;
+      return route.fulfill({json: []});
+    });
+    try {
+      await page.goto('http://magpie.test/?mode=panel');
+      await page.locator('#ptabs [data-ptab=usage][aria-selected=true]').waitFor();
+      await page.evaluate(() => {
+        const tabs = document.querySelector('#ptabs');
+        function geometry() {
+          const active = tabs.querySelector('button.on');
+          const background = tabs.querySelector('.thumb') || active;
+          const card = background.getBoundingClientRect();
+          const label = active.querySelector('span').getBoundingClientRect();
+          const count = active.querySelector('em');
+          const right = count?.textContent ? count.getBoundingClientRect().right : label.right;
+          return {offset: (card.left + card.right - label.left - right) / 2, fill: getComputedStyle(background).backgroundColor};
+        }
+        const observer = new MutationObserver(() => {
+          if (tabs.querySelector('[data-ptab=agents]').getAttribute('aria-selected') !== 'true') return;
+          observer.disconnect();
+          window.firstTrayFallback = geometry();
+        });
+        observer.observe(tabs, {attributes: true, subtree: true});
+        window.trayGeometry = geometry;
+      });
+      release();
+      await page.waitForFunction(() => window.firstTrayFallback, null, {timeout: 6000});
+      const boxes = await page.evaluate(() => {
+        const results = [window.firstTrayFallback];
+        document.querySelector('#ptabs [data-ptab=stats]').click();
+        results.push(window.trayGeometry());
+        document.querySelector('#ptabN').textContent = '14';
+        document.querySelector('#ptabs [data-ptab=agents]').click();
+        results.push(window.trayGeometry());
+        return results;
+      });
+      for (const box of boxes) {
+        assert.ok(Math.abs(box.offset) <= 1, 'highlight center is ' + box.offset + ' CSS px from selected text');
+        assert.notEqual(box.fill, 'rgba(0, 0, 0, 0)');
+      }
+    } finally { release(); }
+  });
+}
