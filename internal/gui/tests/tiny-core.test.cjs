@@ -161,3 +161,44 @@ for (const engine of ['chromium', 'webkit']) {
     assert.deepEqual(actions, [{path: '/api/groups/preview', text}, {path: '/api/groups/import', text}]);
   });
 }
+
+test('chromium: a settings refresh keeps the Passkey remove button and its result', async t => {
+  const page = await pageFor(t, 'chromium', {viewport: {width: 500, height: 850}});
+  page.setDefaultTimeout(6000);
+  const base = fixture('en', 'light', [], {web: true});
+  const saved = {id: 'fixture-id', name: 'Fixture', added: new Date().toISOString()};
+  let keys = [saved], delay = false;
+  let gotRead, resume;
+  const reading = new Promise(resolve => { gotRead = resolve; });
+  const wait = new Promise(resolve => { resume = resolve; });
+  await page.route('**/*', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/passkeys') {
+      const passkeys = keys;
+      if (delay) { gotRead(); await wait; }
+      return route.fulfill({json: {passkeys}});
+    }
+    if (path === '/api/passkeys/remove') {
+      assert.equal(route.request().postDataJSON().id, saved.id);
+      keys = [];
+      return route.fulfill({json: {passkeys: keys}});
+    }
+    return base(route);
+  });
+  try {
+    await page.goto('http://localhost/?view=settings');
+    await page.locator('#setTab-network').click();
+    const remove = page.locator('.passkey-remove');
+    await remove.waitFor();
+    delay = true;
+    assert.equal(await remove.evaluate(button => { window.renderPasskeys(); return button.isConnected; }), true);
+    await reading;
+    await remove.click();
+    await remove.waitFor({state: 'detached'});
+    const reply = page.waitForResponse(r => new URL(r.url()).pathname === '/api/passkeys');
+    resume();
+    await (await reply).finished();
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.equal(await remove.count(), 0);
+  } finally { resume(); }
+});

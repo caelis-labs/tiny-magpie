@@ -36,9 +36,15 @@ where its three buttons are aligned at the upper right.
 
 Tiny tests exercise the reduced provider editor, tray/window/browser caption
 visibility, offline import preview and member mapping, and rejection of
-classifier-dependent groups. A localhost browser check registered a
+classifier-dependent groups. A settings refresh preserves a Passkey button
+under the pointer and ignores list responses that predate a completed change. A localhost browser check registered a
 virtual Chromium authenticator through Settings, cleared its session,
 signed back in through WebAuthn, and removed the credential. All checks
 used isolated homes, stand-in services and fixture accounts. Physical
 authenticators, signed-in vendor accounts and installed desktop windows
 were outside this validation.
+
+The local scope check, Go vet, the Tiny Go suite, all 63 Chromium and
+WebKit cases, the macOS arm64 app build and all four release-tool fixture
+suites passed. The Tiny PR workflows run the corresponding native Linux,
+macOS and Windows builds as well as Docker smoke checks.

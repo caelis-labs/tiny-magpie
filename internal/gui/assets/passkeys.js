@@ -41,10 +41,19 @@
     : /has this passkey already/.test(m) ? t("This passkey is added already") : t(m);
 
   let state = null, draftName = "", busy = false;
+  let revision = 0, painted = "";
   window.renderPasskeys = function renderPasskeys(asked) {
-    const head = $("#passkeyHead"), box = $("#passkeyList");
+    const box = $("#passkeyList");
     if (!box) return;
-    if (!asked) api("passkeys").then((r) => { state = r; renderPasskeys(true); }, () => { state = null; renderPasskeys(true); });
+    if (!asked) {
+      const reading = ++revision;
+      api("passkeys").catch(() => null).then((list) => {
+        // A later refresh or a completed write owns the displayed list.
+        if (reading !== revision) return;
+        state = list;
+        renderPasskeys(true);
+      });
+    }
     // a redraw from elsewhere (another setting saved) never takes the
     // name field from under whoever types in it
     if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
@@ -52,6 +61,9 @@
   };
   function draw() {
     const head = $("#passkeyHead"), box = $("#passkeyList");
+    const next = JSON.stringify([locale, state, busy]);
+    if (painted === next) return;
+    painted = next;
     head.hidden = box.hidden = !state;
     if (!state) return;
     const row = (name, sub, ...tools) => {
@@ -91,6 +103,7 @@
         rm.disabled = true;
         api("passkeys/remove", { id: p.id })
           .then((r) => {
+            revision++;
             state = r;
             draw();
             // the browser's password manager may drop it too
@@ -130,6 +143,7 @@
         clientDataJSON: enc(cred.response.clientDataJSON),
         attestationObject: enc(cred.response.attestationObject),
       });
+      revision++;
       draftName = "";
       status(t("Passkey added"), "ok");
     } catch (e) {
