@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.5](https://github.com/caelis-labs/tiny-magpie/compare/tiny-v0.3.4...tiny-v0.3.5) (2026-12-01)
+
+
+### Features
+
+* sync upstream 272fec97e and fix tray caption controls ([24494bc](https://github.com/caelis-labs/tiny-magpie/commit/24494bc10b509158f2c0d32a824a13553ba0d886))
+* sync upstream and add passkeys and offline routing group previews ([#25](https://github.com/caelis-labs/tiny-magpie/issues/25)) ([eb00a1d](https://github.com/caelis-labs/tiny-magpie/commit/eb00a1de7401ae8247bf2e37a845f065bc716a08))
+
+
+### Bug Fixes
+
+* center the tray highlight on its selected tab ([8034ef8](https://github.com/caelis-labs/tiny-magpie/commit/8034ef850f206139a42162e32e96466822f8c2e7))
+* preserve passkey controls across settings refreshes ([80f9ae4](https://github.com/caelis-labs/tiny-magpie/commit/80f9ae4c8158a7836d8f75e065c4d711557596c8))
+
 ## [0.3.4](https://github.com/caelis-labs/tiny-magpie/compare/tiny-v0.3.3...tiny-v0.3.4) (2026-11-21)
 
 ### Codex credits
