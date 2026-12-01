@@ -93,3 +93,71 @@ for (const engine of ['chromium', 'webkit']) {
   });
  }
 }
+
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine}: caption buttons belong only to the Windows desktop window`, async t => {
+    const page = await pageFor(t, engine, {viewport: {width: 800, height: 720}});
+    let web = false;
+    await page.addInitScript(() => Object.defineProperty(navigator, 'platform', {value: new URLSearchParams(location.search).get('platform')}));
+    const desktop = fixture('zh', 'light', [], {web: false});
+    const browserPage = fixture('zh', 'light', [], {web: true});
+    await page.route('**/*', route => (web ? browserPage : desktop)(route));
+    for (const [platform, mode, browser, visible] of [
+      ['MacIntel', 'panel', false, false],
+      ['Win32', 'panel', false, false],
+      ['Win32', 'window', true, false],
+      ['Win32', 'window', false, true],
+    ]) {
+      web = browser;
+      await page.goto('http://magpie.test/?mode=' + mode + '&platform=' + platform);
+      const caption = page.locator('#wincap');
+      assert.equal(await caption.isVisible(), visible, platform + ' ' + mode + ' web=' + web);
+      if (visible) {
+        const bounds = await caption.boundingBox();
+        assert.equal(bounds.y, 0);
+        assert.equal(bounds.x + bounds.width, 800);
+        assert.equal(await caption.locator('button:visible').count(), 3);
+      }
+    }
+  });
+}
+
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine}: a saved provider opens in the reduced editor`, async t => {
+    const page = await pageFor(t, engine, {viewport: {width: 920, height: 800}});
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/*', fixture('en', 'light', [], {web: true}));
+    await page.goto('http://magpie.test/?view=providers&edit=relay');
+    await page.locator('#modal .editor').waitFor({timeout: 6000});
+    assert.deepEqual(errors, []);
+  });
+
+  test(`${engine}: previewing a pasted routing group waits for an explicit import`, async t => {
+    const page = await pageFor(t, engine, {viewport: {width: 920, height: 800}});
+    page.setDefaultTimeout(6000);
+    const base = fixture('en', 'light', [], {web: true});
+    const actions = [];
+    const text = JSON.stringify({magpie: 'routing-group', version: 1, group: {id: 'portable', name: 'Portable', members: ['source/m']}});
+    await page.route('**/*', route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/groups/preview' || path === '/api/groups/import') {
+        const body = route.request().postDataJSON();
+        actions.push({path, text: body.text});
+        return route.fulfill({json: path.endsWith('/preview')
+          ? {text: body.text, plan: {name: 'Portable', members: [{shared: 'source/m', here: 'relay/m', same: ['relay/m']}]}}
+          : {groups: [], models: [], imported: {id: 'portable', name: 'Portable'}}});
+      }
+      return base(route);
+    });
+    await page.goto('http://magpie.test/?view=routing');
+    await page.locator('.rt-gimportbtn').click();
+    await page.locator('.rt-gimport-text').fill(text);
+    await page.locator('.rt-gimport-go').click();
+    await page.locator('.rt-gimp-m[data-shared="source/m"]').waitFor();
+    assert.deepEqual(actions, [{path: '/api/groups/preview', text}]);
+    await page.locator('.rt-gimport-go').click();
+    await page.locator('.rt-gimport-done').waitFor();
+    assert.deepEqual(actions, [{path: '/api/groups/preview', text}, {path: '/api/groups/import', text}]);
+  });
+}

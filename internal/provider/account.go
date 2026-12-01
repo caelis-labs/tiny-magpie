@@ -66,6 +66,11 @@ type Account struct {
 	// Code's own while Claude Code is signed out (claude_dirs.go).
 	standIn bool
 
+	// off is an account the user turned off, made only for a test sent
+	// to it before it is turned on (testAccounts): routing never takes
+	// one (AlsoOn leaves them out).
+	off bool
+
 	// unnamed is Claude Code's own sign-in while it is known by no name:
 	// User is a name made from its plan ("Claude Max") until Claude Code
 	// puts the account's profile in its config, as its first run does.
@@ -273,6 +278,11 @@ func (p Provider) Sign(ctx context.Context, req *http.Request, proto Protocol, b
 	if p.IsRemoteMagpie() && p.Key != "" {
 		remoteKey(req.Header, p.Key)
 	}
+	// Bedrock with an AWS access key: signed last, over what is sent
+	// (#7687)
+	if p.SignsWithAccessKey() {
+		return p.signAWS(req, body)
+	}
 	return nil
 }
 
@@ -321,6 +331,11 @@ func (p Provider) Retry(ctx context.Context, sent []byte, status int, body []byt
 // Explain is the error a refusal is passed on as: msg, with what the
 // user can do about it when the account knows.
 func (p Provider) Explain(msg string, status int, body []byte) string {
+	if hint := p.NoCreditHint(status, body); hint != "" {
+		// a key at Anthropic's own API out of its organization's credit
+		// (anthropic_credit.go)
+		return msg + " — " + hint
+	}
 	if p.Account == nil || p.Account.explain == nil {
 		return msg
 	}
@@ -446,8 +461,17 @@ func claudePlan(sub, tier string) string { return claudePlanShown(sub, tier, "")
 // "Claude <name>" ("Ultra" for a Max 20x account, none for Max 5x). A
 // known tier decides; the name is read only when the tier doesn't say,
 // so a profile left from another account can't rename this one.
+//
+// The tier decides a Pro account too: Claude Code keeps the subscription
+// type it was signed in with (subscriptionType, "the stored login plan")
+// and may renew the tier from the profile, so an account upgraded from
+// Pro to Max can say "pro" beside a Max tier (CoderMaurice on X: the
+// editor read "Claude Pro" while the account drew Max's Fable window).
+// When it renews neither, the profile it read since may still say Ultra
+// (claudeUltraSince).
+// A Team or Enterprise seat is named as it is, whatever its seat's tier.
 func claudePlanShown(sub, tier, shown string) string {
-	if sub != "max" {
+	if sub != "max" && sub != "pro" {
 		return sub
 	}
 	switch {
@@ -455,8 +479,12 @@ func claudePlanShown(sub, tier, shown string) string {
 		return "ultra"
 	case strings.Contains(tier, "max_5x"):
 		return "max"
-	case strings.EqualFold(strings.TrimSpace(shown), "ultra"):
+	}
+	switch name := strings.ToLower(strings.TrimSpace(shown)); {
+	case name == "ultra" && (sub == "max" || tier == ""):
 		return "ultra"
+	case name == "max" && tier == "":
+		return "max"
 	}
 	return sub
 }
@@ -467,15 +495,78 @@ func claudeShownPlan(acct map[string]any) string {
 	return s
 }
 
+// claudeUltraSince says a Pro or Max account (plan, as its credentials
+// name it) is Ultra now by the profile Claude Code read for it, acct.
+// Claude Code reads /api/oauth/profile again at most a day apart and
+// stamps it (profileFetchedAt), keeping plan_display_name as
+// planDisplayName, which it shows the plan by ("Claude Ultra"). The
+// credentials it keeps aren't renewed with it: a login it signed in
+// ("subscriptionTypeSource": "sign_in") keeps its subscription type, and
+// a refresh with the profile's fields kept reads no profile, so its
+// rate-limit tier stays the one signed in with (2.1.316's Xae and _L).
+// A Pro account upgraded to Ultra is "pro" beside "default_claude_ai" for
+// good while its allowance is Ultra's (GuanM on Discord: the page kept
+// showing Pro after an upgrade to Ultra). A profile Claude Code didn't
+// stamp renames no known tier (claudePlanShown); one beside another
+// account's sign-in is the caller's to rule out (claudeProfileHolds).
+func claudeUltraSince(plan string, acct map[string]any) bool {
+	if plan != "pro" && plan != "max" || !strings.EqualFold(strings.TrimSpace(claudeShownPlan(acct)), "ultra") {
+		return false
+	}
+	switch at := acct["profileFetchedAt"].(type) {
+	case json.Number:
+		n, err := at.Float64()
+		return err == nil && n > 0
+	case float64:
+		return at > 0
+	}
+	return false
+}
+
+// claudeProfileHolds says the profile acct is that of the account whose
+// sign-in c is, as far as magpie knows: no saved account but the
+// profile's own holds the sign-in. A Claude Code started on one account
+// can write its profile after magpie signed it in to another (netfishx
+// on X, claudeSignInOwner), and that profile names no plan of this one.
+func claudeProfileHolds(c claudeCredentials, acct map[string]any) bool {
+	email, _ := acct["emailAddress"].(string)
+	b, err := c.marshal()
+	if strings.TrimSpace(email) == "" || err != nil {
+		return false
+	}
+	l := savedLogin{Agent: "claude", User: strings.TrimSpace(email), Auth: b}
+	if l.Profile, err = json.Marshal(acct); err != nil {
+		return false
+	}
+	same, others := claudeHolders(sharedLogins(), l)
+	return same || len(others) == 0
+}
+
+// claudeProfileIs says the profile acct is the one of the account magpie
+// names user ("email" or "email · Org"): its email is the account's.
+func claudeProfileIs(acct map[string]any, user string) bool {
+	email, _ := acct["emailAddress"].(string)
+	mine, _, _ := strings.Cut(user, " · ")
+	return email != "" && strings.EqualFold(strings.TrimSpace(email), strings.TrimSpace(mine))
+}
+
 // claudeLivePlan is the plan of Claude Code's own sign-in c: the
 // credentials', or `claude auth status`'s when it said one, named by the
-// tier (claudePlanShown); acct is Claude Code's profile, nil when unread.
+// tier (claudePlanShown), or Ultra when the profile Claude Code read
+// since says so (claudeUltraSince); acct is Claude Code's profile, nil
+// when unread.
 func claudeLivePlan(c claudeCredentials, statusPlan string, acct map[string]any) string {
 	sub := c.OAuth.SubscriptionType
 	if statusPlan != "" {
 		sub = statusPlan
 	}
-	return claudePlanShown(sub, c.OAuth.RateLimitTier, claudeShownPlan(acct))
+	plan := claudePlanShown(sub, c.OAuth.RateLimitTier, claudeShownPlan(acct))
+	// the cheap checks first: the profile's owner is looked up in the
+	// saved accounts only for an account it may rename
+	if claudeUltraSince(plan, acct) && claudeProfileHolds(c, acct) {
+		return "ultra"
+	}
+	return plan
 }
 
 // claudeCredentials keeps the whole credential blob in raw, so refreshing a
@@ -1129,7 +1220,7 @@ func codexAccount(home string) (Provider, bool) {
 		ms = codexPoolModels(ms)
 		return ms, catalog.SaveLive("codex", CodexBase, ms)
 	}
-	return Provider{ID: "codex", Name: "Codex", Icon: "codex-color", Responses: CodexBase, Website: "https://chatgpt.com/codex", Account: acct}, true
+	return Provider{ID: "codex", Name: "ChatGPT", Icon: "codex-color", Responses: CodexBase, Website: "https://chatgpt.com/codex", Account: acct}, true
 }
 
 // codexToken returns a usable access token for the Codex home dir,
@@ -1496,7 +1587,25 @@ var copilotRefusals = struct {
 	sync.Mutex
 	at     map[string]time.Time
 	status map[string]int
-}{at: map[string]time.Time{}, status: map[string]int{}}
+	said   map[string]error
+}{at: map[string]time.Time{}, status: map[string]int{}, said: map[string]error{}}
+
+// copilotRefusedQuiet is how long a token GitHub refused isn't traded
+// again: every try of a request, and an agent's own retries, traded it
+// anew, 15 times a request, each one refused the same.
+const copilotRefusedQuiet = 5 * time.Minute
+
+// copilotRefusedLately is the error GitHub's refusal of token gave, while
+// it is under copilotRefusedQuiet old.
+func copilotRefusedLately(token string) error {
+	copilotRefusals.Lock()
+	defer copilotRefusals.Unlock()
+	at, ok := copilotRefusals.at[token]
+	if err := copilotRefusals.said[token]; ok && err != nil && time.Since(at) < copilotRefusedQuiet {
+		return err
+	}
+	return nil
+}
 
 func copilotRefusedToken(token string) bool {
 	copilotRefusals.Lock()
@@ -1514,11 +1623,19 @@ func copilotStaleToken(token string) bool {
 	return copilotRefusals.status[token] == http.StatusUnauthorized
 }
 
-func copilotRefuse(token string, status int) {
+func copilotRefuse(token string, status int) { copilotRefuseSaying(token, status, nil) }
+
+// copilotRefuseSaying is copilotRefuse with the error the trade gave, given
+// again without asking for a while (copilotRefusedLately).
+func copilotRefuseSaying(token string, status int, said error) {
 	copilotRefusals.Lock()
 	defer copilotRefusals.Unlock()
 	copilotRefusals.at[token] = time.Now()
 	copilotRefusals.status[token] = status
+	if copilotRefusals.said == nil {
+		copilotRefusals.said = map[string]error{}
+	}
+	copilotRefusals.said[token] = said
 }
 
 // copilotStandIn is the Copilot CLI's sign-in of the same account as a,
@@ -1716,6 +1833,14 @@ func copilotToken(ctx context.Context, app copilotApp) (copilotSession, error) {
 	if s, ok := copilotSessions[github]; ok && time.Until(time.Unix(s.ExpiresAt, 0)) > 2*time.Minute {
 		return s, nil
 	}
+	// GitHub turned it away under its terms, or refused it a moment ago:
+	// not asked again till then (copilot_tos.go)
+	if err := copilotHeld(github); err != nil {
+		return copilotSession{}, err
+	}
+	if err := copilotRefusedLately(github); err != nil {
+		return copilotSession{}, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, copilotTokenURL(app.Host), nil)
 	if err != nil {
 		return copilotSession{}, err
@@ -1733,15 +1858,21 @@ func copilotToken(ctx context.Context, app copilotApp) (copilotSession, error) {
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	var s copilotSession
 	if res.StatusCode != 200 || json.Unmarshal(b, &s) != nil || s.Token == "" {
-		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
-			copilotRefuse(github, res.StatusCode)
+		if copilotToSRefused(res.StatusCode, b) {
+			// the account's use, not its token: held, not signed out
+			return copilotSession{}, copilotToSHeld(github, res.Header, res.Status, b)
 		}
-		return copilotSession{}, errors.New("Copilot is signed out (" + APIError(b, res.Status) + "); sign in to Copilot again")
+		err := errors.New("Copilot is signed out (" + APIError(b, res.Status) + "); sign in to Copilot again")
+		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+			copilotRefuseSaying(github, res.StatusCode, err)
+		}
+		return copilotSession{}, err
 	}
 	copilotSessions[github] = s
 	copilotRefusals.Lock()
 	delete(copilotRefusals.at, github)
 	delete(copilotRefusals.status, github)
+	delete(copilotRefusals.said, github)
 	copilotRefusals.Unlock()
 	return s, nil
 }
@@ -1857,6 +1988,8 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 			Billing   *struct {
 				Premium bool               `json:"is_premium"`
 				Prices  copilotTokenPrices `json:"token_prices"`
+				// the plans the model is for ("pro_plus", "business", …)
+				Plans []string `json:"restricted_to"`
 			} `json:"billing"`
 			Capabilities struct {
 				Type     string `json:"type"`
@@ -1880,10 +2013,19 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 	var picks []string
 	rank := map[string]int{} // how early a pick stands in for Auto
 	waiting := map[string]bool{}
+	tier := copilotTierOf(app)
+	// notFor is a model Copilot's list says is for other plans than the
+	// account's: its policy reads "enabled" all the same, and Copilot
+	// answers 400 "The requested model is not supported." (plugins#1751:
+	// claude-opus-5.5, for pro_plus, business, enterprise and max). An
+	// account whose plan magpie hasn't read is left its whole list.
+	notFor := func(plans []string) bool {
+		return tier != "" && len(plans) > 0 && !slices.Contains(plans, tier)
+	}
 	copilotSeenMu.Lock()
 	for _, m := range v.Data {
 		if m.Capabilities.Type == "chat" {
-			copilotSeen[m.ID] = copilotAPIs(m.Endpoints)
+			copilotSee(m.ID, m.Endpoints)
 		}
 	}
 	copilotSeenMu.Unlock()
@@ -1891,7 +2033,7 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 		if copilotDrawsModel(m.Capabilities.Type, m.ID) && !copilotInternal.MatchString(m.ID) {
 			// an image model (GPT Image 2.5 Flare in Copilot CLI): drawn at
 			// the account's /images API, never offered to an agent's chat
-			if m.Policy == nil || m.Policy.State == "enabled" {
+			if (m.Policy == nil || m.Policy.State == "enabled") && (m.Billing == nil || !notFor(m.Billing.Plans)) {
 				out = append(out, catalog.Model{ID: m.ID, Name: m.Name, Draws: true})
 			}
 			continue
@@ -1904,6 +2046,9 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 		// offers it (#4343: mai-code-2-flash, an Enterprise account's,
 		// served on /responses)
 		if !m.Picker && (m.Category == "" || m.Vendor == "Experimental") {
+			continue
+		}
+		if m.Billing != nil && notFor(m.Billing.Plans) {
 			continue
 		}
 		switch {

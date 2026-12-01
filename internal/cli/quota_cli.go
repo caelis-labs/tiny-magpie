@@ -194,11 +194,11 @@ func quotaResetCmd(args []string) error {
 	}
 	if held == nil {
 		if user != "" {
-			return fmt.Errorf("no Codex account %s", user)
+			return fmt.Errorf("no ChatGPT account %s", user)
 		}
 		return fmt.Errorf("Codex isn't signed in")
 	}
-	who := cmp.Or(held.User, "the Codex account")
+	who := cmp.Or(held.User, "the ChatGPT account")
 	if held.Resets == nil && held.Error == "" {
 		return fmt.Errorf("%s holds no rate-limit reset", who)
 	}
@@ -268,6 +268,12 @@ func quotaAutoResetCmd(args []string) error {
 	if len(args) > 0 && strings.EqualFold(args[0], "lead") {
 		return quotaResetLeadCmd(args[1:])
 	}
+	if len(args) > 0 && strings.EqualFold(args[0], "days") {
+		return quotaResetDaysCmd(args[1:])
+	}
+	if len(args) > 0 && strings.EqualFold(args[0], "wait") {
+		return quotaResetWaitCmd(args[1:])
+	}
 	user, when, set, on := "", "", false, false
 	for _, a := range args {
 		switch strings.ToLower(a) {
@@ -291,7 +297,7 @@ func quotaAutoResetCmd(args []string) error {
 	if !set && user == "" {
 		on := settings.Load().CodexAutoReset
 		if len(on) == 0 {
-			fmt.Println(muted.Render("no Codex account uses a reset by itself ·"), "magpie quota auto-reset <account> on")
+			fmt.Println(muted.Render("no ChatGPT account uses a reset by itself ·"), "magpie quota auto-reset <account> on")
 			return nil
 		}
 		for _, u := range on {
@@ -376,6 +382,119 @@ func quotaResetLeadCmd(args []string) error {
 	return nil
 }
 
+// quotaResetWaitCmd: magpie quota auto-reset wait [<hours>|off] — how
+// near its renewal a used-up week is waited for instead of spending a
+// reset, for every account (Steve055s on X).
+func quotaResetWaitCmd(args []string) error {
+	switch {
+	case len(args) > 1:
+		return fmt.Errorf("one wait at a time, like: magpie quota auto-reset wait 24h")
+	case len(args) == 0:
+		fmt.Println(resetWaitWords())
+		return nil
+	}
+	a := strings.ToLower(strings.TrimSpace(args[0]))
+	hours := 0
+	switch a {
+	case "help", "-h", "--help":
+		fmt.Println(quotaUsage)
+		return nil
+	case "off", "default", "0", "never":
+	default:
+		d, err := time.ParseDuration(a)
+		if err != nil {
+			n, nerr := strconv.Atoi(a)
+			if nerr != nil {
+				return fmt.Errorf("a wait looks like 24h, or off, not %q", args[0])
+			}
+			d = time.Duration(n) * time.Hour
+		}
+		if d%time.Hour != 0 || d <= 0 || d > settings.CodexResetWaitMost*time.Hour {
+			return fmt.Errorf("a wait is whole hours from 1h to %dh, or off, not %q", settings.CodexResetWaitMost, args[0])
+		}
+		hours = int(d / time.Hour)
+	}
+	if err := provider.SetCodexResetWait(hours); err != nil {
+		return err
+	}
+	fmt.Println(green.Render("✓"), resetWaitWords()+", for every account with auto-reset's week on")
+	return nil
+}
+
+// resetWaitWords says how near its renewal a used-up week is waited for.
+func resetWaitWords() string {
+	if h := settings.Load().ResetWait() / time.Hour; h > 0 {
+		return fmt.Sprintf("no reset is used by itself for a used-up week that renews within %dh, unless it would expire by then", h)
+	}
+	return "a reset is used by itself for a used-up week however soon it renews (the default)"
+}
+
+// quotaResetDaysCmd: magpie quota auto-reset days [<least>-<most>|default]
+// — the days a reset may have left before it expires to be spent by
+// itself, for every account (shangyuan0818 on X); either side empty is no
+// bound.
+func quotaResetDaysCmd(args []string) error {
+	switch {
+	case len(args) > 1:
+		return fmt.Errorf("one range at a time, like: magpie quota auto-reset days 0-7")
+	case len(args) == 0:
+		fmt.Println("a reset is used by itself", resetDaysWords())
+		return nil
+	}
+	a := strings.ToLower(strings.TrimSpace(args[0]))
+	least, most := 0, 0
+	switch a {
+	case "help", "-h", "--help":
+		fmt.Println(quotaUsage)
+		return nil
+	case "default", "any", "0", "0-", "-", "0-0":
+	default:
+		lo, hi, ok := strings.Cut(a, "-")
+		var err error
+		if !ok {
+			return fmt.Errorf("days look like 0-7, 3- or -7 (the least and most days left), or default, not %q", args[0])
+		}
+		if least, err = daysBound(lo); err == nil {
+			most, err = daysBound(hi)
+		}
+		if err != nil {
+			return fmt.Errorf("days look like 0-7, 3- or -7, whole days from 0 to %d, not %q", settings.CodexResetDaysLimit, args[0])
+		}
+	}
+	if err := provider.SetCodexResetDays(least, most); err != nil {
+		return err
+	}
+	fmt.Println(green.Render("✓"), "a reset is used by itself", resetDaysWords()+", for every account with auto-reset on")
+	return nil
+}
+
+// daysBound reads one side of a days range: empty is 0, no bound.
+func daysBound(s string) (int, error) {
+	if s == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("not whole days: %q", s)
+	}
+	return n, nil
+}
+
+// resetDaysWords says which resets are used by themselves, by days left.
+func resetDaysWords() string {
+	s := settings.Load()
+	switch least, most := s.CodexResetDaysLeast, s.CodexResetDaysMost; {
+	case least == 0 && most == 0:
+		return "whatever days it has left (the default)"
+	case most == 0:
+		return "only with at least " + plural(least, "day") + " left before it expires"
+	case least == 0:
+		return "only with at most " + plural(most, "day") + " left before it expires"
+	default:
+		return fmt.Sprintf("only with %d to %d days left before it expires", least, most)
+	}
+}
+
 // leadWords says a lead as 30m or 3h.
 func leadWords(d time.Duration) string {
 	if d%time.Hour == 0 {
@@ -449,7 +568,7 @@ func quotaCreditsCmd(args []string) error {
 		s := settings.Load()
 		off, first, last := s.CodexNoCredits, s.CodexCreditsFirst, s.CodexCreditsLast
 		if len(off) == 0 && len(first) == 0 && len(last) == 0 {
-			fmt.Println(muted.Render("every Codex account spends its credits once its allowance is used up ·"), "magpie quota credits <account> first|last|off")
+			fmt.Println(muted.Render("every ChatGPT account spends its credits once its allowance is used up ·"), "magpie quota credits <account> first|last|off")
 			return nil
 		}
 		for _, u := range off {
@@ -512,7 +631,7 @@ func codexAccountNamed(user string) (string, error) {
 	}
 	if !slices.ContainsFunc(provider.Logins("codex"), func(l provider.Login) bool { return strings.EqualFold(l.User, user) }) {
 		if live, ok := provider.CodexSignedIn(); !ok || !strings.EqualFold(live, user) {
-			return "", fmt.Errorf("no Codex account %s", user)
+			return "", fmt.Errorf("no ChatGPT account %s", user)
 		}
 	}
 	return user, nil

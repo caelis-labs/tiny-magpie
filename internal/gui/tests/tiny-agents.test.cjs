@@ -28,7 +28,7 @@ for (const name of ['chromium','webkit']) for (const width of [1100,440]) {
   await page.waitForFunction(()=>document.querySelector('#agents [data-key=model]')?.textContent.includes('Model B'));
   await row.locator('.ag-link').click();
   await row.locator('[data-key=effort]').click();
-  await page.locator('#effortRange').press('End');
+  await page.locator('#effortRange').press('ArrowLeft');
   await page.waitForFunction(()=>document.querySelector('#agents [data-key=effort]')?.textContent.toLowerCase().includes('low'));
   assert.equal(await page.locator('.profiles').isVisible(),false);
   assert.equal(await page.locator('.ag-prefs').count(),0);
