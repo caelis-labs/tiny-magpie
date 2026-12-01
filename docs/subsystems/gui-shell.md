@@ -12,7 +12,9 @@ three.
 ## Tiny gateway interface
 
 The Windows caption buttons appear at the upper right of the native main
-window. Tray panels and browser windows hide the caption group. Browser
+window. Tray panels and browser windows hide the caption group. The tray
+paints its selection on the active tab itself so the text and background
+stay centered when a quota update changes the number of tabs. Browser
 access supports Passkey registration in Settings → Network and sharing.
 The management key authorizes enrollment and scopes each credential.
 A fixed key survives restarts. A new run key requires fresh enrollment.

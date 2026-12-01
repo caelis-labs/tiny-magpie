@@ -202,3 +202,55 @@ test('chromium: a settings refresh keeps the Passkey remove button and its resul
     assert.equal(await remove.count(), 0);
   } finally { resume(); }
 });
+
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine}: tray highlight stays behind the selected label on the first layout frame`, async t => {
+    const page = await pageFor(t, engine, {viewport: {width: 360, height: 480}, deviceScaleFactor: 2});
+    const base = fixture('zh', 'light', [], {web: false});
+    let release;
+    const quotasReady = new Promise(resolve => { release = resolve; });
+    await page.route('**/*', async route => {
+      if (new URL(route.request().url()).pathname !== '/api/usage/quotas') return base(route);
+      await quotasReady;
+      return route.fulfill({json: []});
+    });
+    try {
+      await page.goto('http://magpie.test/?mode=panel');
+      await page.locator('#ptabs [data-ptab=usage][aria-selected=true]').waitFor();
+      await page.evaluate(() => {
+        const tabs = document.querySelector('#ptabs');
+        function geometry() {
+          const active = tabs.querySelector('button.on');
+          const background = tabs.querySelector('.thumb') || active;
+          const card = background.getBoundingClientRect();
+          const label = active.querySelector('span').getBoundingClientRect();
+          const count = active.querySelector('em');
+          const right = count?.textContent ? count.getBoundingClientRect().right : label.right;
+          return {offset: (card.left + card.right - label.left - right) / 2, fill: getComputedStyle(background).backgroundColor};
+        }
+        const observer = new MutationObserver(() => {
+          if (tabs.querySelector('[data-ptab=agents]').getAttribute('aria-selected') !== 'true') return;
+          observer.disconnect();
+          window.firstTrayFallback = geometry();
+        });
+        observer.observe(tabs, {attributes: true, subtree: true});
+        window.trayGeometry = geometry;
+      });
+      release();
+      await page.waitForFunction(() => window.firstTrayFallback, null, {timeout: 6000});
+      const boxes = await page.evaluate(() => {
+        const results = [window.firstTrayFallback];
+        document.querySelector('#ptabs [data-ptab=stats]').click();
+        results.push(window.trayGeometry());
+        document.querySelector('#ptabN').textContent = '14';
+        document.querySelector('#ptabs [data-ptab=agents]').click();
+        results.push(window.trayGeometry());
+        return results;
+      });
+      for (const box of boxes) {
+        assert.ok(Math.abs(box.offset) <= 1, 'highlight center is ' + box.offset + ' CSS px from selected text');
+        assert.notEqual(box.fill, 'rgba(0, 0, 0, 0)');
+      }
+    } finally { release(); }
+  });
+}

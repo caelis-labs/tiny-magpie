@@ -32,7 +32,10 @@ and [Docker build](https://github.com/yetone/magpie/actions/runs/46401154185) su
 The previous Tiny stylesheet omitted the Windows caption rules. WebKit and
 Chromium reproduced the three stray caption glyphs on the tray. The packaged
 stylesheet now hides the group except in the Windows native main window,
-where its three buttons are aligned at the upper right.
+where its three buttons are aligned at the upper right. A second tray defect
+showed the selection sliding from the former Allowances position after an
+empty quota response had already selected Agents. The selected button now
+paints its own background, aligned with the label on the first frame.
 
 Tiny tests exercise the reduced provider editor, tray/window/browser caption
 visibility, offline import preview and member mapping, and rejection of
@@ -44,7 +47,7 @@ used isolated homes, stand-in services and fixture accounts. Physical
 authenticators, signed-in vendor accounts and installed desktop windows
 were outside this validation.
 
-The local scope check, Go vet, the Tiny Go suite, all 63 Chromium and
+The local scope check, Go vet, the Tiny Go suite, all 65 Chromium and
 WebKit cases, the macOS arm64 app build and all four release-tool fixture
 suites passed. The Tiny PR workflows run the corresponding native Linux,
 macOS and Windows builds as well as Docker smoke checks.

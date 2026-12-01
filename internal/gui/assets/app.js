@@ -17428,8 +17428,6 @@ function setPanelTab(tab) {
     b.classList.toggle("on", b.dataset.ptab === tab);
     b.setAttribute("aria-selected", String(b.dataset.ptab === tab));
   }
-  // the card under the tab picked glides to it, as on every other pill
-  slide(tabs, "ptabs");
   panelAge();
   syncTitle();
   window.panelRoutingShown?.();
@@ -17542,8 +17540,6 @@ if (mode === "panel") {
     // Allowances picked is the reader opening them (#1588)
     b.onclick = () => { setPanelTab(b.dataset.ptab); if (panelTab === "usage") quotasOpened(); };
   }
-  // the bar drawn before the panel has its width: slide's thumbFit puts
-  // the card again, still, once it has one
   setPanelTab(panelTab);
 }
 
@@ -17762,11 +17758,7 @@ function renderPanelQuota(lazy) {
   const subs = byUsageOrder(keyCards(quotas || []).filter((q) => q.balance || q.error || q.windows?.length));
   const none = !!quotas && !subs.length;
   const usageTab = $('#ptabs [data-ptab="usage"]');
-  if (usageTab.hidden !== none) {
-    usageTab.hidden = none;
-    // the tabs part the row anew: the card goes where its tab is now
-    if (!(none && panelTab === "usage")) slide($("#ptabs"), "ptabs");
-  }
+  if (usageTab.hidden !== none) usageTab.hidden = none;
   if (none && panelTab === "usage") setPanelTab("agents");
   box.hidden = none;
   // a row held in the arranging: drawn when it's let go
