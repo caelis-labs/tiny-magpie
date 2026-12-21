@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.6](https://github.com/caelis-labs/tiny-magpie/compare/tiny-v0.3.5...tiny-v0.3.6) (2026-12-21)
+
+
+### Features
+
+* define Google subscription boundary ([1ad82b1](https://github.com/caelis-labs/tiny-magpie/commit/1ad82b1266dcc5c72f0d3f2370f46c7a22ae1cd5))
+
 ## [0.3.5](https://github.com/caelis-labs/tiny-magpie/compare/tiny-v0.3.4...tiny-v0.3.5) (2026-12-01)
 
 
