@@ -2,9 +2,9 @@
 
 Read `docs/tiny-scope.md`, `UPSTREAM.md` and `UPSTREAM.json` first. Preserve retained model and plugin protocols. Do not reintroduce removed products during upstream merges, use upstream app update channels, or test against live Agent/Magpie state. Follow the inherited engineering guidance below; upstream release destinations are historical, not this fork's release instructions.
 
-## Low-maintenance sync policy
+## Low-maintenance maintenance policy
 
-Merge complete upstream intervals and keep excluded products deleted. Trust the pinned upstream's CI for retained code that Tiny has not changed. Do not port, repair or inventory retired-product tests, duplicate upstream protocol suites, or add speculative boundary tests. Keep only `tiny_*_test.go` / `tiny-*.test.cjs` checks for Tiny behavior and demonstrated effects of a cut. Run `scripts/prune-upstream-tests.py --apply` after merging. See [test scope](docs/test-scope.md). Resolve conflicts against the scope: never clear one by blindly taking a whole file or restoring a removed product. New upstream features that look useful but sit outside retained scope stay out by default; list them separately for maintainer confirmation.
+Tiny is now maintained independently. Do not perform routine upstream merges or keep an upstream-sync inventory workflow. Use upstream only as implementation reference when a Tiny issue needs a compatible fix; reimplement or port the smallest needed behavior against Tiny's current product contract, then validate Tiny boundaries. Do not reintroduce removed products, upstream release/update channels, or upstream-only tests. Keep only `tiny_*_test.go` / `tiny-*.test.cjs` checks for Tiny behavior and demonstrated effects of a cut. See [test scope](docs/test-scope.md). Any future deliberate upstream-derived port must be reviewed as a standalone Tiny change with explicit scope and security review.
 
 ## Release completion and bandwidth
 
@@ -43,7 +43,6 @@ the same job:
 
 | Subscription | id | Plugin (npm) | Mover |
 | --- | --- | --- | --- |
-| Antigravity | `antigravity` | `@magpie-community/opencode-antigravity-auth` | `internal/provider/migrate_antigravity.go` |
 | Command Code | `commandcode-plan` | `@magpie-community/opencode-commandcode-auth` | `internal/provider/migrate_side.go` |
 | Cursor | `cursor` | `@magpie-community/opencode-cursor-auth` | `internal/provider/migrate_side.go` |
 | Devin | `devin` | `@magpie-community/opencode-devin-auth` | `internal/provider/migrate_side.go` |
@@ -90,31 +89,21 @@ Two cases decide it:
   (`providers.unmoved`, `unmovedLine` in app.js). With no row of its own,
   the Add sheet leaves it to the Plugins page (`unusedSub`). Every
   subscription in the table above is retired (10-17; Antigravity 11-15);
-  gates ask `provider.PluginServes(id)` (moved or retired). Gemini CLI
-  (`gemini`) and the agy agent stay built in.
-- **Antigravity's plugin is withdrawn for anyone new** (the owner, 11-15:
-  正在使用的继续正常，加个提示，新用户不让下载): Google bans accounts it
-  sees on Code Assist through Antigravity's own client. The built-in's code
-  is still in the tree, but `googleLogins` lists nothing once the plugin
-  serves it, so it asks Google for nothing; the mover reads
-  `googleSavedLogins`. The plugin (0.2.1, the mover's min) serves as
-  before for whoever has it, and the Providers page tells them the risk
-  and points to Antigravity (local agy CLI),
-  `@magpie-community/opencode-agy-cli-auth`, which runs the user's own agy
-  over ACP (`withdrawn` in `/api/providers`). `plugin.Add` turns it away
-  for anyone who doesn't have it listed (`plugin.RefuseWithdrawn`); the
-  mover installs it for the user's own accounts under
-  `plugin.KeepWithdrawn`, and it left the registry. Don't offer it to
-  anyone new. The built-in route's tests serve it again through
-  `provider.AntigravityBuiltinForTest()` until its code is taken out
-  (#6723).
+  gates ask `provider.PluginServes(id)` (moved or retired). Tiny no longer
+  exposes Gemini CLI or Antigravity as built-in subscriptions. The Gemini CLI
+  and agy agent integrations that wire local applications are separate from
+  subscription sign-in and remain supported.
+- Gemini CLI and Antigravity subscription sign-in, routing, usage, import and
+  migration are removed from Tiny. Local Gemini CLI and agy application wiring
+  remains supported; community plugins may implement their own provider
+  integrations.
 
-The plugin does everything: sign-in, refresh, models, requests, usage and
-errors. It runs in the plugin host (`internal/plugin`). The built-ins'
-sign-in, models, usage and gateway translators are gone. What is left of
-them in `internal/provider` (and `internal/qoder/endpoints.go`) reads the
-built-in's saved accounts so the mover can carry them over. The gateway
-sends every request to the plugin's fetch.
+A plugin owns sign-in, refresh, models, requests, usage and errors for a
+subscription it serves. It runs in the plugin host (`internal/plugin`). Tiny's
+Gemini CLI and Antigravity subscription paths are not offered or routed by the
+built-in provider list; retained migration code may read legacy state only to
+complete existing account transitions. Local Gemini CLI and agy application
+wiring is separate and does not proxy either subscription through Tiny.
 
 So a bug report about one of these subscriptions is usually about the
 plugin:

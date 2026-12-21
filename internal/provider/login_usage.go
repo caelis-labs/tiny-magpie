@@ -435,8 +435,6 @@ func builtinLogins(agent string) (logins []Login, ok bool) {
 		logins = copilotLoginList()
 	case ChatGPTAPIID:
 		logins = siwcLoginList()
-	case "gemini", "antigravity":
-		logins = googleLoginList(agent)
 	default:
 		return nil, false
 	}
@@ -468,9 +466,6 @@ func loginQuota(ctx context.Context, l Login) SubscriptionQuota {
 	ctx = ViaLogin(ctx, loginProvider(l), l.User) // asked through the account's own proxy
 	if strings.HasPrefix(l.Agent, "plugin:") {
 		return pluginLoginQuota(ctx, l)
-	}
-	if l.Agent == "gemini" || l.Agent == "antigravity" {
-		return googleLoginQuota(ctx, l)
 	}
 	if l.Agent == ChatGPTAPIID {
 		// a ChatGPT plan through OpenAI's API (chatgpt_api.go): OpenAI

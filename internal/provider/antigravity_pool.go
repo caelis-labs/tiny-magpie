@@ -7,7 +7,8 @@ package provider
 // all the plugin's, never this code's (only the move, in migrate*.go, still
 // reads its accounts). A fix here alone doesn't reach those users; fix the
 // plugin (github.com/magpie-community/plugins, packages/antigravity) and
-// raise the mover's min in internal/provider/migrate_antigravity.go.
+// Community plugins own any Antigravity subscription behavior; Tiny has no
+// built-in accounts to pool here.
 // Gemini CLI ("gemini") and the agy agent stay built in.
 
 import (
