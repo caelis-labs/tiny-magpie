@@ -4,7 +4,7 @@ Read `docs/tiny-scope.md`, `UPSTREAM.md` and `UPSTREAM.json` first. Preserve ret
 
 ## Low-maintenance sync policy
 
-Merge complete upstream intervals and keep excluded products deleted. Trust the pinned upstream's CI for retained code that Tiny has not changed. Do not port, repair or inventory retired-product tests, duplicate upstream protocol suites, or add speculative boundary tests. Keep only `tiny_*_test.go` / `tiny-*.test.cjs` checks for Tiny behavior and demonstrated effects of a cut. Run `scripts/prune-upstream-tests.py --apply` after merging. See [test scope](docs/test-scope.md).
+Merge complete upstream intervals and keep excluded products deleted. Trust the pinned upstream's CI for retained code that Tiny has not changed. Do not port, repair or inventory retired-product tests, duplicate upstream protocol suites, or add speculative boundary tests. Keep only `tiny_*_test.go` / `tiny-*.test.cjs` checks for Tiny behavior and demonstrated effects of a cut. Run `scripts/prune-upstream-tests.py --apply` after merging. See [test scope](docs/test-scope.md). Resolve conflicts against the scope: never clear one by blindly taking a whole file or restoring a removed product. New upstream features that look useful but sit outside retained scope stay out by default; list them separately for maintainer confirmation.
 
 ## Release completion and bandwidth
 

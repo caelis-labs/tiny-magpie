@@ -120,3 +120,6 @@ func refresh() error { return nil }
 
 // heldBack: nothing here is switched off apart from the record itself
 func heldBack() bool { return false }
+
+// appFor: a Windows CLI has no GUI app to start at login.
+func appFor(string) string { return "" }
