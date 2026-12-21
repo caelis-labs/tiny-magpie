@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log"
 	"math/big"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,54 +100,6 @@ func (s agyStored) expiry() time.Time {
 		return time.Time{}
 	}
 	return t
-}
-
-// agyRenew has Google renew a sign-in's access token with its own
-// refresh token, through Antigravity's client as the plugin renews it:
-// the sign-in with the new token in it. Google turning the refresh token
-// away means the account is signed out; failing to reach Google, the
-// sign-in is taken as it is while its access token has a while to run.
-func agyRenew(ctx context.Context, raw string) (string, error) {
-	var m map[string]any
-	if err := json.Unmarshal([]byte(raw), &m); err != nil {
-		return "", errors.New("its sign-in can't be read")
-	}
-	s, err := agyParse(raw)
-	if err != nil || s.refreshToken() == "" {
-		return "", errors.New("its sign-in can't be renewed: sign in to it again")
-	}
-	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {s.refreshToken()},
-		"client_id": {antigravityApp.clientID}, "client_secret": {antigravityApp.clientSecret}}
-	var fresh struct {
-		AccessToken string `json:"access_token"`
-		ExpiresIn   int64  `json:"expires_in"`
-		TokenType   string `json:"token_type"`
-	}
-	err = postToken(ctx, googleTokenURL, "application/x-www-form-urlencoded", []byte(form.Encode()), &fresh)
-	var refused *tokenRefused
-	switch {
-	case errors.As(err, &refused) && refused.status >= 400 && refused.status < 500:
-		return "", fmt.Errorf("Google no longer takes its sign-in (%s): sign in to it again", refused.msg)
-	case err != nil || fresh.AccessToken == "":
-		if e := s.expiry(); !e.IsZero() && time.Until(e) > 5*time.Minute {
-			return raw, nil
-		}
-		return "", errors.New("magpie couldn't renew its sign-in with Google, and it has run out; try again")
-	}
-	tok, _ := m["token"].(map[string]any)
-	tok["access_token"] = fresh.AccessToken
-	if fresh.TokenType != "" {
-		tok["token_type"] = fresh.TokenType
-	}
-	if fresh.ExpiresIn > 0 {
-		tok["expires_in"] = fresh.ExpiresIn
-		tok["expiry"] = time.Now().Add(time.Duration(fresh.ExpiresIn) * time.Second).Format(time.RFC3339Nano)
-	}
-	b, err := json.Marshal(m)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
 }
 
 // agyTurnUnderWay is a conversation agy (in the user's home, or in one
@@ -288,12 +239,7 @@ func switchAgyLogin(pp plugin.Provider, user string) error {
 	if s, err := agyParse(cur); err != nil || s.Email != "" && email != "" && !strings.EqualFold(s.Email, email) {
 		return fmt.Errorf("%s's home holds another account's sign-in; nothing was changed", user)
 	}
-	ctx, cancel := context.WithTimeout(ViaLogin(context.Background(), agyCLIID, user), 30*time.Second)
-	defer cancel()
-	fresh, err := agyRenew(ctx, cur)
-	if err != nil {
-		return fmt.Errorf("%s: %w", user, err)
-	}
+	fresh := cur
 	want, _ := agyParse(fresh)
 	if want.Email == "" {
 		want.Email = email

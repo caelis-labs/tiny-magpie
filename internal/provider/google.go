@@ -1,17 +1,8 @@
 package provider
 
-// Google's subscriptions: Gemini CLI's and Antigravity's Google sign-ins.
-// Both are served by Google's Code Assist backend (cloudcode-pa), which
-// speaks Gemini's API wrapped in an envelope of its own, under a Google
-// Cloud project Code Assist gives the account. magpie signs in with each
-// app's own OAuth client, keeps the tokens in logins.json and refreshes
-// them in memory; Gemini CLI's own sign-in (~/.gemini/oauth_creds.json) is
-// read, never written. The gateway speaks the envelope (gateway/codeassist.go).
-//
-// Google no longer serves Gemini CLI's sign-in to individuals: only a Code
-// Assist Standard or Enterprise account, with a Google Cloud project of
-// its own, gets an answer. Antigravity's serves individuals, but Google
-// may suspend an account it sees used outside Antigravity.
+// Shared Code Assist protocol and legacy account-state types. Tiny does not
+// expose Google subscription sign-in, account serving, or OAuth proxy routes;
+// Code Assist remains available to compatible community plugins.
 
 import (
 	"bufio"
@@ -29,8 +20,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"sort"
@@ -40,7 +29,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
-	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/probelog"
 )
 
@@ -62,45 +50,17 @@ type googleApp struct {
 
 // Google's endpoints; vars so tests can point them elsewhere.
 var (
-	googleAuthorizeURL    = "https://accounts.google.com/o/oauth2/v2/auth"
 	googleTokenURL        = "https://oauth2.googleapis.com/token"
-	googleUserInfoURL     = "https://www.googleapis.com/oauth2/v2/userinfo?alt=json"
 	codeAssistProd        = "https://cloudcode-pa.googleapis.com"
 	codeAssistDaily       = "https://daily-cloudcode-pa.googleapis.com"
 	antigravityVersionURL = "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/manifest/latest-arm64-mac.yml"
 )
 
-// OAuth client credentials are supplied by the distributor or operator rather
-// than committed to the fork. Google client IDs are public, but keeping both
-// values out of source avoids secret-scanning alerts and makes rotation possible.
-var geminiApp = googleApp{
-	agent: "gemini", name: "Gemini CLI", icon: "geminicli-color", website: "https://github.com/google-gemini/gemini-cli",
-	clientID: os.Getenv("TINY_GEMINI_GOOGLE_CLIENT_ID"), clientSecret: os.Getenv("TINY_GEMINI_GOOGLE_CLIENT_SECRET"),
-	scopes: []string{"https://www.googleapis.com/auth/cloud-platform",
-		"https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/userinfo.profile"},
-	callback: "/oauth2callback", loopback: "127.0.0.1",
-}
-
-var antigravityApp = googleApp{
-	agent: "antigravity", name: "Antigravity", icon: "antigravity-color", website: "https://antigravity.google",
-	clientID: os.Getenv("TINY_ANTIGRAVITY_GOOGLE_CLIENT_ID"), clientSecret: os.Getenv("TINY_ANTIGRAVITY_GOOGLE_CLIENT_SECRET"),
-	scopes: []string{"https://www.googleapis.com/auth/cloud-platform",
-		"https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/userinfo.profile",
-		"https://www.googleapis.com/auth/cclog", "https://www.googleapis.com/auth/experimentsandconfigs"},
-	callback: "/oauth-callback", loopback: "localhost",
-}
+var geminiApp = googleApp{}
+var antigravityApp = googleApp{}
 
 func googleAppOf(agent string) (googleApp, bool) {
-	switch agent {
-	case "gemini":
-		a := geminiApp
-		a.base, a.loadBase = codeAssistProd, codeAssistProd
-		return a, true
-	case "antigravity":
-		a := antigravityApp
-		a.base, a.loadBase = codeAssistDaily, codeAssistProd
-		return a, true
-	}
+	// Gemini CLI and Antigravity are not Tiny subscriptions.
 	return googleApp{}, false
 }
 
@@ -133,94 +93,12 @@ type googleAuth struct {
 	Project string `json:"project,omitempty"`
 }
 
-// googleAccount is one signed-in Google account of an app.
+// googleAccount is retained only for shared Code Assist data structures.
 type googleAccount struct {
 	app  googleApp
 	user string
 	auth googleAuth
-	own  bool // Gemini CLI's own sign-in
-}
-
-// geminiDir is where Gemini CLI keeps its sign-in.
-func geminiDir() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".gemini")
-}
-
-// geminiOwnLogin reads Gemini CLI's own Google sign-in. One another app's
-// OAuth client minted there isn't Gemini CLI's: Google refreshes a token
-// only for the client that minted it, so it is left alone. (Antigravity's
-// CLI, agy, keeps its sign-in in the system keyring, not here.)
-func geminiOwnLogin() (googleAccount, bool) {
-	path := filepath.Join(geminiDir(), "oauth_creds.json")
-	var a googleAuth
-	if !readJSON(path, &a) || a.RefreshToken == "" {
-		return googleAccount{}, false
-	}
-	var id struct {
-		IDToken string `json:"id_token"`
-	}
-	readJSON(path, &id)
-	if c := googleClientOf(id.IDToken); c != "" && c != geminiApp.clientID {
-		return googleAccount{}, false
-	}
-	var accts struct {
-		Active string `json:"active"`
-	}
-	readJSON(filepath.Join(geminiDir(), "google_accounts.json"), &accts)
-	user := accts.Active
-	if user == "" {
-		user = "Google"
-	}
-	// the project Gemini CLI is told to use, in its own .env
-	a.Project = envFileValue(filepath.Join(geminiDir(), ".env"), "GOOGLE_CLOUD_PROJECT")
-	if a.Project == "" {
-		a.Project = savedGoogleProject("gemini", user)
-	}
-	app, _ := googleAppOf("gemini")
-	return googleAccount{app: app, user: user, auth: a, own: true}, true
-}
-
-// googleClientOf is the OAuth client a Google ID token was minted for, ""
-// when there is none to tell.
-func googleClientOf(idToken string) string {
-	c := jwtClaims(idToken)
-	if azp := claimString(c, "azp"); azp != "" {
-		return azp
-	}
-	return claimString(c, "aud")
-}
-
-// envFileValue is one KEY=value of a dotenv file.
-func envFileValue(path, key string) string {
-	v, _ := edit.GetEnvFile(path, key)
-	return v
-}
-
-// savedGoogleProject is the project the user named for the agent's own
-// account, which logins.json keeps beside it.
-func savedGoogleProject(agent, user string) string {
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
-	for _, l := range readLogins() {
-		if l.Agent == agent && strings.EqualFold(l.User, user) {
-			return l.Project
-		}
-	}
-	return ""
-}
-
-// googleSaved is the sign-in of an account magpie keeps.
-func googleSaved(agent string, l savedLogin) (googleAccount, bool) {
-	var a googleAuth
-	if l.own() || json.Unmarshal(l.Auth, &a) != nil || a.RefreshToken == "" {
-		return googleAccount{}, false
-	}
-	if l.Project != "" {
-		a.Project = l.Project
-	}
-	app, _ := googleAppOf(agent)
-	return googleAccount{app: app, user: l.User, auth: a}, true
+	own  bool
 }
 
 type googleLogin struct {
@@ -228,102 +106,7 @@ type googleLogin struct {
 	acct googleAccount
 }
 
-// googleLogins lists an app's accounts the built-in serves, the first in
-// use first: none for one its plugin serves (Antigravity, retired), so
-// nothing here asks Google for its models, usage or requests.
-func googleLogins(agent string) []googleLogin {
-	if PluginServes(agent) {
-		return nil
-	}
-	return googleSavedLogins(agent)
-}
-
-// googleSavedLogins lists an app's saved accounts, the first in use first,
-// served or not: its mover reads them to carry them over.
-func googleSavedLogins(agent string) []googleLogin {
-	own, hasOwn := googleAccount{}, false
-	if agent == "gemini" {
-		own, hasOwn = geminiOwnLogin()
-	}
-	ownUser := ""
-	if hasOwn {
-		ownUser = own.user
-	}
-	var out []googleLogin
-	for _, l := range sideLogins(agent, ownUser, func(l savedLogin) bool {
-		_, ok := googleSaved(agent, l)
-		return ok
-	}) {
-		a := own
-		if !l.saved.own() {
-			a, _ = googleSaved(agent, l.saved)
-		}
-		a.user = l.User
-		out = append(out, googleLogin{l.Login, a})
-	}
-	return out
-}
-
-func googleSide(agent string) []sideLogin {
-	var out []sideLogin
-	for _, g := range googleLogins(agent) {
-		out = append(out, sideLogin{Login: g.Login})
-	}
-	return out
-}
-
-func googleLoginList(agent string) []Login { return loginsOf(googleSide(agent)) }
-
-func switchGoogleLogin(agent, user string) error {
-	return switchSideLogin(agent, user, googleSide(agent))
-}
-
-func setGoogleLoginOn(agent, user string, on bool) error {
-	return setSideLoginOn(agent, user, on, googleSide(agent))
-}
-
-func forgetGoogleLogin(agent, user string) error {
-	return forgetSideLogin(agent, user, googleSide(agent), nil)
-}
-
-// addGoogleLogin keeps an account magpie just signed in.
-func addGoogleLogin(agent, user, plan string, a googleAuth) error {
-	auth, _ := json.Marshal(a)
-	ownUser := ""
-	if own, ok := geminiOwnLogin(); ok && agent == "gemini" {
-		ownUser = own.user
-	}
-	return addSideLogin(savedLogin{Agent: agent, User: user, Plan: plan, Auth: auth, Project: a.Project}, ownUser, func(savedLogin) {})
-}
-
-// SetGoogleProject names the Google Cloud project an account's requests
-// go to, "" to let Code Assist pick; Code Assist Standard and Enterprise
-// need one.
-func SetGoogleProject(agent, user, project string) error {
-	if _, ok := googleAppOf(agent); !ok {
-		return fmt.Errorf("only Gemini CLI and Antigravity accounts have a Google Cloud project")
-	}
-	found := false
-	for _, l := range googleLogins(agent) {
-		if strings.EqualFold(l.User, user) {
-			found = true
-		}
-	}
-	if !found {
-		return fmt.Errorf("no %s account %q", agent, user)
-	}
-	googleState.Lock()
-	for k := range googleState.projects {
-		if strings.HasPrefix(k, agent+"\x00") {
-			delete(googleState.projects, k)
-		}
-	}
-	googleState.Unlock()
-	return editSideLogin(agent, user, func(ls []savedLogin, i int) ([]savedLogin, error) {
-		ls[i].Project = strings.TrimSpace(project)
-		return ls, nil
-	})
-}
+func googleLogins(agent string) []googleLogin { return nil }
 
 // googleState is what magpie learned of each sign-in while it runs: the
 // access token, refreshed in memory (Google's refresh tokens don't turn
@@ -1767,76 +1550,4 @@ func googleLoginQuota(ctx context.Context, l Login) SubscriptionQuota {
 		}
 	}
 	return SubscriptionQuota{Provider: l.Agent, Plan: l.Plan, Windows: []QuotaWindow{}, Error: "not signed in"}
-}
-
-// ---- signing in -----------------------------------------------------------------
-
-// startGoogleSignIn builds the Google sign-in page's link for the app.
-func startGoogleSignIn(s *signInFlow, app googleApp, port int, challenge string) {
-	s.redirect = fmt.Sprintf("http://%s:%d%s", app.loopback, port, app.callback)
-	q := url.Values{}
-	q.Set("client_id", app.clientID)
-	q.Set("redirect_uri", s.redirect)
-	q.Set("response_type", "code")
-	q.Set("scope", strings.Join(app.scopes, " "))
-	q.Set("access_type", "offline")
-	q.Set("prompt", "consent")
-	q.Set("state", s.state)
-	q.Set("code_challenge", challenge)
-	q.Set("code_challenge_method", "S256")
-	s.st.URL = googleAuthorizeURL + "?" + q.Encode()
-}
-
-// googleExchange trades the code for tokens, finds whose account it is and
-// sets it up for Code Assist.
-func googleExchange(ctx context.Context, app googleApp, code, verifier, redirect string) (googleAccount, string, error) {
-	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirect},
-		"client_id": {app.clientID}, "client_secret": {app.clientSecret}, "code_verifier": {verifier}}
-	var tok struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int64  `json:"expires_in"`
-	}
-	if err := postToken(ctx, googleTokenURL, "application/x-www-form-urlencoded", []byte(form.Encode()), &tok); err != nil {
-		return googleAccount{}, "", err
-	}
-	if tok.AccessToken == "" || tok.RefreshToken == "" {
-		return googleAccount{}, "", errors.New("Google sent back no token")
-	}
-	g := googleAccount{app: app, auth: googleAuth{AccessToken: tok.AccessToken, RefreshToken: tok.RefreshToken,
-		Expiry: time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second).UnixMilli()}}
-	who, err := googleWho(ctx, tok.AccessToken)
-	if err != nil {
-		return googleAccount{}, "", err
-	}
-	g.user = who
-	// kept even when Code Assist has no project for it yet: a Standard
-	// account gets one named afterwards
-	plan := ""
-	if p, err := g.project(ctx); err == nil {
-		g.auth.Project, plan = p.id, p.plan
-	}
-	return g, plan, nil
-}
-
-// googleWho is whose Google account an access token is.
-func googleWho(ctx context.Context, access string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, googleUserInfoURL, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+access)
-	res, err := Keyed(http.DefaultClient).Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer res.Body.Close()
-	var who struct {
-		Email string `json:"email"`
-	}
-	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if res.StatusCode != http.StatusOK || json.Unmarshal(b, &who) != nil || who.Email == "" {
-		return "", errors.New("Google didn't say whose account this is")
-	}
-	return who.Email, nil
 }

@@ -43,7 +43,6 @@ the same job:
 
 | Subscription | id | Plugin (npm) | Mover |
 | --- | --- | --- | --- |
-| Antigravity | `antigravity` | `@magpie-community/opencode-antigravity-auth` | `internal/provider/migrate_antigravity.go` |
 | Command Code | `commandcode-plan` | `@magpie-community/opencode-commandcode-auth` | `internal/provider/migrate_side.go` |
 | Cursor | `cursor` | `@magpie-community/opencode-cursor-auth` | `internal/provider/migrate_side.go` |
 | Devin | `devin` | `@magpie-community/opencode-devin-auth` | `internal/provider/migrate_side.go` |
@@ -94,22 +93,10 @@ Two cases decide it:
   exposes Gemini CLI or Antigravity as built-in subscriptions. The Gemini CLI
   and agy agent integrations that wire local applications are separate from
   subscription sign-in and remain supported.
-- **Antigravity's plugin is withdrawn for anyone new** (the owner, 11-15:
-  正在使用的继续正常，加个提示，新用户不让下载): Google bans accounts it
-  sees on Code Assist through Antigravity's own client. The built-in's code
-  is still in the tree, but `googleLogins` lists nothing once the plugin
-  serves it, so it asks Google for nothing; the mover reads
-  `googleSavedLogins`. The plugin (0.2.1, the mover's min) serves as
-  before for whoever has it, and the Providers page tells them the risk
-  and points to Antigravity (local agy CLI),
-  `@magpie-community/opencode-agy-cli-auth`, which runs the user's own agy
-  over ACP (`withdrawn` in `/api/providers`). `plugin.Add` turns it away
-  for anyone who doesn't have it listed (`plugin.RefuseWithdrawn`); the
-  mover installs it for the user's own accounts under
-  `plugin.KeepWithdrawn`, and it left the registry. Don't offer it to
-  anyone new. The built-in route's tests serve it again through
-  `provider.AntigravityBuiltinForTest()` until its code is taken out
-  (#6723).
+- Gemini CLI and Antigravity subscription sign-in, routing, usage, import and
+  migration are removed from Tiny. Local Gemini CLI and agy application wiring
+  remains supported; community plugins may implement their own provider
+  integrations.
 
 A plugin owns sign-in, refresh, models, requests, usage and errors for a
 subscription it serves. It runs in the plugin host (`internal/plugin`). Tiny's
