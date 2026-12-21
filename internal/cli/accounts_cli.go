@@ -23,7 +23,6 @@ import (
 
 // accountsCmd: `magpie accounts [agent] [--json]`, `magpie accounts add <agent>`,
 // `magpie accounts switch|forget <agent> <email>`, `magpie accounts switch <claude|codex> next`,
-// `magpie accounts project <gemini|antigravity> <email> <project>`,
 // `magpie accounts alias <agent> <email> [<name>|--clear]`
 // `magpie accounts switch-only <codex|claude|agy-cli> [on|off]`
 // `magpie accounts auto-switch agy-cli [on|off]`
@@ -33,17 +32,13 @@ func accountsCmd(args []string) error {
 	if len(args) > 1 && args[1] == "discovery" {
 		return accountsDiscoveryCmd(args[2:])
 	}
-	const usage = "usage: magpie accounts [claude|codex|grok|copilot|gemini|antigravity|zed|factory|mimo|<plugin>] [--json] | magpie accounts add <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> | magpie accounts add copilot [--host <name>.ghe.com] | magpie accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes] | magpie accounts access-only codex <email> [on|off] | magpie accounts refresh [--json] | magpie accounts checkin [--json] | magpie accounts switch|forget <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> <email> | magpie accounts switch <claude|codex> next | magpie accounts switch|forget copilot <login>[@<name>.ghe.com] [--host <name>.ghe.com] | magpie accounts project <gemini|antigravity> <email> <gcp-project-id> | magpie accounts alias <agent|<plugin>> <email> [<name>|--clear] | magpie accounts switch-only <codex|claude|agy-cli> [on|off] | magpie accounts auto-switch agy-cli [on|off]"
+	const usage = "usage: magpie accounts [claude|codex|grok|copilot|zed|factory|mimo|<plugin>] [--json] | magpie accounts add <claude|codex|zed|factory|mimo|<plugin>> | magpie accounts add copilot [--host <name>.ghe.com] | magpie accounts import <codex|claude|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes] | magpie accounts access-only codex <email> [on|off] | magpie accounts refresh [--json] | magpie accounts checkin [--json] | magpie accounts switch|forget <claude|codex|zed|factory|mimo|<plugin>> <email> | magpie accounts switch <claude|codex> next | magpie accounts switch|forget copilot <login>[@<name>.ghe.com] [--host <name>.ghe.com] | magpie accounts alias <agent|<plugin>> <email> [<name>|--clear] | magpie accounts switch-only <codex|claude|agy-cli> [on|off] | magpie accounts auto-switch agy-cli [on|off]"
 	agentID := func(s string) (string, error) {
 		switch strings.ToLower(s) {
 		case "claude", "cc":
 			return "claude", nil
 		case "codex":
 			return "codex", nil
-		case "gemini", "gemini-cli":
-			return "gemini", nil
-		case "antigravity", "ag":
-			return "antigravity", nil
 		case "zed":
 			return "zed", nil
 		case "factory", "droid":
@@ -57,25 +52,7 @@ func accountsCmd(args []string) error {
 		if pp, err := pluginProvider(context.Background(), s); err == nil {
 			return provider.PluginID(pp.ID), nil
 		}
-		return "", fmt.Errorf("%q: only Claude Code, ChatGPT (codex), Copilot, Gemini CLI, Antigravity, Zed, Factory, Xiaomi MiMo and plugins' accounts can be added and switched\n%s", s, usage)
-	}
-	if len(args) > 1 && args[1] == "project" {
-		if len(args) != 5 {
-			return fmt.Errorf("%s", usage)
-		}
-		id, err := agentID(args[2])
-		if err != nil {
-			return err
-		}
-		if err := provider.SetGoogleProject(id, args[3], args[4]); err != nil {
-			return err
-		}
-		if strings.TrimSpace(args[4]) == "" {
-			fmt.Println(green.Render("✓"), args[3], "no longer names a Google Cloud project")
-		} else {
-			fmt.Println(green.Render("✓"), args[3], "now uses Google Cloud project", args[4])
-		}
-		return nil
+		return "", fmt.Errorf("%q: only Claude Code, ChatGPT (codex), Copilot, Zed, Factory, Xiaomi MiMo and plugins' accounts can be added and switched\n%s", s, usage)
 	}
 	if len(args) > 1 && args[1] == "alias" {
 		// a name of the user's own for an account (#1515): magpie's,
@@ -227,7 +204,7 @@ func accountsCmd(args []string) error {
 			return err
 		}
 		provider.NoteReordered(id)
-		if _, plug := provider.PluginOf(id); plug || id == "gemini" || id == "antigravity" || id == "copilot" {
+		if _, plug := provider.PluginOf(id); plug || id == "copilot" {
 			fmt.Println(green.Render("✓"), "magpie now uses", args[3], "for", id)
 			return nil
 		}
@@ -469,7 +446,7 @@ func untilShort(d time.Duration) string {
 // signInRisks are what is said before a sign-in to a subscription whose
 // vendor may suspend an account used from another agent, as the window's
 // risk step says it.
-var signInRisks = map[string]string{"antigravity": provider.AntigravityRisk, "agy-cli": provider.AntigravityRisk,
+var signInRisks = map[string]string{"agy-cli": provider.AntigravityRisk,
 	"claude": provider.ClaudeRisk, "workbuddy": provider.WorkBuddyRisk, "workbuddy-ai": provider.WorkBuddyRisk}
 
 // askRisk says id's risk, if it has one, and asks before signing in.
@@ -632,7 +609,7 @@ func addAccount(agentID string) error {
 }
 
 // importUsage is how `magpie accounts import` is run.
-const importUsage = "usage: magpie accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes] | magpie accounts import <codex|claude> <file>... [--proxy <proxy>] [--email <email> --workspace <workspace>] [--yes]"
+const importUsage = "usage: magpie accounts import <codex|claude|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes] | magpie accounts import <codex|claude> <file>... [--proxy <proxy>] [--email <email> --workspace <workspace>] [--yes]"
 
 // importAccounts: `magpie accounts import <agent> <file>... [--yes]` brings
 // in accounts from other tools' files, as the window's "Import accounts from
@@ -698,8 +675,6 @@ func importAccounts(args []string) error {
 		id = "codex"
 	case "claude", "cc":
 		id = "claude"
-	case "antigravity", "ag":
-		id = "antigravity"
 	case "factory", "droid":
 		return fmt.Errorf("Factory runs on its plugin now: add the key with magpie accounts add factory")
 	default:
@@ -709,7 +684,7 @@ func importAccounts(args []string) error {
 			id = rest[0]
 			break
 		}
-		return fmt.Errorf("%q: accounts can be imported for codex, claude, antigravity, factory and plugins that take a file\n%s", rest[0], importUsage)
+		return fmt.Errorf("%q: accounts can be imported for codex, claude, factory and plugins that take a file\n%s", rest[0], importUsage)
 	}
 	if accessOnly && id != "codex" {
 		return fmt.Errorf("only ChatGPT accounts can be kept access token only\n%s", importUsage)
@@ -749,8 +724,6 @@ func importAccounts(args []string) error {
 		say = []string{provider.ClaudeRisk,
 			"Each account is kept as the file has it. Claude Code renews its sign-in the first time it uses it, and the file's copy then stops working: the tool it came from has to sign in again.",
 			"The files are only read, never changed."}
-	case id == "antigravity":
-		say = []string{provider.AntigravityRisk, "Each account's sign-in is refreshed with Google before it is added."}
 	default:
 		if pp, ok := provider.PluginOf(id); ok && pp.ImportFrom != "" {
 			say = []string{pp.ImportFrom}
@@ -779,8 +752,6 @@ func importAccounts(args []string) error {
 	switch id {
 	case "codex", "claude":
 		res, err = provider.ImportLoginsWith(ctx, id, files, provider.ImportOptions{AccessOnly: accessOnly, Proxy: proxy, Target: target})
-	case "antigravity":
-		res, err = provider.ImportGoogleAccounts(ctx, id, files)
 	default:
 		res, err = provider.ImportPluginFiles(ctx, id, files)
 	}

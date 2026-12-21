@@ -448,28 +448,10 @@ func visibleQuotas(all []SubscriptionQuota) []SubscriptionQuota {
 	for _, p := range load().Providers {
 		hidden[p.ID] = p.Hidden || p.Off // switched off: not asked either
 	}
-	var chosen map[string]map[string]bool
 	out := []SubscriptionQuota{}
 	for _, q := range all {
 		if hidden[q.Provider] {
 			continue
-		}
-		if q.Provider == "gemini" || q.Provider == "antigravity" {
-			if chosen == nil {
-				chosen = keptExposedIDs("gemini", "antigravity")
-			}
-			var base func(string) string
-			if q.Provider == "antigravity" {
-				// Antigravity's quota names each level's id; magpie offers
-				// the family (gemini-3.7-flash-high is gemini-3.7-flash)
-				base = func(id string) string {
-					if b, _, ok := AntigravityBase(id); ok {
-						return b
-					}
-					return id
-				}
-			}
-			q.Windows = chosenWindows(q.Windows, chosen[q.Provider], base)
 		}
 		out = append(out, q)
 	}
@@ -588,7 +570,7 @@ func fetchSubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 		for _, p := range load().Providers {
 			hidden[p.ID] = hidden[p.ID] || p.ID != r.provider
 		}
-		for _, id := range []string{"claude", "cursor", "grok", "codex", "copilot", "kiro", "zcode", wbCN.id, wbAI.id, CommandCodePlanID, "qoder", QoderCNID, "zed", "devin", "factory", MiMoID, ChatGPTAPIID, "gemini", "antigravity"} {
+		for _, id := range []string{"claude", "cursor", "grok", "codex", "copilot", "kiro", "zcode", wbCN.id, wbAI.id, CommandCodePlanID, "qoder", QoderCNID, "zed", "devin", "factory", MiMoID, ChatGPTAPIID} {
 			hidden[id] = hidden[id] || id != r.provider
 		}
 		for _, pp := range plugin.Cached() {
@@ -655,27 +637,6 @@ func fetchSubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 	}
 	for _, id := range []string{"kiro", "zcode", wbCN.id, wbAI.id, CommandCodePlanID, "qoder", QoderCNID, "zed", "devin", "factory", MiMoID} {
 		moved(id)
-	}
-	for _, agent := range []string{"gemini", "antigravity"} {
-		if hidden[agent] {
-			continue
-		}
-		// read as loginQuota reads them (googleLoginQuota): one reading
-		// with LoginUsage
-		for _, l := range googleLogins(agent) {
-			if r, ok := refreshing(ctx); ok && r.user != "" && !strings.EqualFold(l.User, r.user) {
-				continue
-			} else if ok {
-				forgetLoginReading(l.Login)
-			}
-			fetches = append(fetches, func() SubscriptionQuota {
-				q := loginReading(viaLogin(agent, l.User), l.Login).read
-				if q.User == "" {
-					q.User = l.User // as perLogin names it
-				}
-				return q
-			})
-		}
 	}
 	fetches = append(fetches, pluginUsageFetches(via, hidden, placed)...)
 	// each fetch keeps what it read (keepLast) itself: an account's

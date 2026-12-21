@@ -39,8 +39,6 @@ func SetLoginOn(agent, user string, on bool) error {
 		return setCopilotLoginOn(user, on)
 	case ChatGPTAPIID:
 		return setSIWCLoginOn(user, on)
-	case "gemini", "antigravity":
-		return setGoogleLoginOn(agent, user, on)
 	}
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
@@ -144,9 +142,6 @@ func (p Provider) alsoOn(withOff bool) []Provider {
 	}
 	if p.Account != nil && p.Account.Agent == ChatGPTAPIID {
 		return siwcAlsoOn(withOff)
-	}
-	if p.Account != nil && (p.Account.Agent == "gemini" || p.Account.Agent == "antigravity") {
-		return googleAlsoOn(p.Account.Agent, withOff)
 	}
 	if p.Account == nil || p.Account.token != nil && !p.Account.standIn || (p.Account.Agent != "claude" && p.Account.Agent != "codex") {
 		return nil

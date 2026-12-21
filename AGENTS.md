@@ -90,8 +90,10 @@ Two cases decide it:
   (`providers.unmoved`, `unmovedLine` in app.js). With no row of its own,
   the Add sheet leaves it to the Plugins page (`unusedSub`). Every
   subscription in the table above is retired (10-17; Antigravity 11-15);
-  gates ask `provider.PluginServes(id)` (moved or retired). Gemini CLI
-  (`gemini`) and the agy agent stay built in.
+  gates ask `provider.PluginServes(id)` (moved or retired). Tiny no longer
+  exposes Gemini CLI or Antigravity as built-in subscriptions. The Gemini CLI
+  and agy agent integrations that wire local applications are separate from
+  subscription sign-in and remain supported.
 - **Antigravity's plugin is withdrawn for anyone new** (the owner, 11-15:
   正在使用的继续正常，加个提示，新用户不让下载): Google bans accounts it
   sees on Code Assist through Antigravity's own client. The built-in's code
@@ -109,12 +111,12 @@ Two cases decide it:
   `provider.AntigravityBuiltinForTest()` until its code is taken out
   (#6723).
 
-The plugin does everything: sign-in, refresh, models, requests, usage and
-errors. It runs in the plugin host (`internal/plugin`). The built-ins'
-sign-in, models, usage and gateway translators are gone. What is left of
-them in `internal/provider` (and `internal/qoder/endpoints.go`) reads the
-built-in's saved accounts so the mover can carry them over. The gateway
-sends every request to the plugin's fetch.
+A plugin owns sign-in, refresh, models, requests, usage and errors for a
+subscription it serves. It runs in the plugin host (`internal/plugin`). Tiny's
+Gemini CLI and Antigravity subscription paths are not offered or routed by the
+built-in provider list; retained migration code may read legacy state only to
+complete existing account transitions. Local Gemini CLI and agy application
+wiring is separate and does not proxy either subscription through Tiny.
 
 So a bug report about one of these subscriptions is usually about the
 plugin:

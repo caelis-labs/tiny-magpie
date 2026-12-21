@@ -3855,7 +3855,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
-		imp := provider.ImportGoogleAccounts
+		imp := func(ctx context.Context, _ string, _ []string) ([]provider.ImportedAccount, error) {
+			return nil, errors.New("Google subscription imports are no longer supported")
+		}
 		if in.Agent == "codex" || in.Agent == "claude" {
 			// ChatGPT and Claude sign-ins: CLIProxyAPI's auth files, Codex
 			// CLI's auth.json, Claude Code's .credentials.json

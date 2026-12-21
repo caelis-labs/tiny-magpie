@@ -1232,8 +1232,6 @@ func loginsNow(agent string) []Login {
 		return copilotLoginList()
 	case ChatGPTAPIID:
 		return siwcLoginList()
-	case "gemini", "antigravity":
-		return googleLoginList(agent)
 	case "":
 		// a plugin's accounts go by its provider's id (a moved built-in's
 		// by the built-in's), the one in use first marked, as its own page
@@ -1255,8 +1253,7 @@ func loginsNow(agent string) []Login {
 			{"grok", nil}, {"copilot", copilotLoginList}, {"zcode", nil}, {"kiro", nil},
 			{"devin", nil}, {"workbuddy", nil}, {WorkBuddyAIID, nil}, {CommandCodePlanID, nil},
 			{"qoder", nil}, {QoderCNID, nil}, {"zed", nil}, {"factory", nil},
-			{MiMoID, nil}, {ChatGPTAPIID, siwcLoginList}, {"gemini", func() []Login { return googleLoginList("gemini") }},
-			{"antigravity", func() []Login { return googleLoginList("antigravity") }},
+			{MiMoID, nil}, {ChatGPTAPIID, siwcLoginList},
 		} {
 			if !PluginServes(b.id) {
 				side = append(side, b.list()...)
@@ -1502,8 +1499,6 @@ func switchLoginBy(agent, user string, byMagpie bool) error {
 		return switchCopilotLogin(user)
 	case ChatGPTAPIID:
 		return switchSIWCLogin(user)
-	case "gemini", "antigravity":
-		return switchGoogleLogin(agent, user)
 	}
 	from, err := switchSavedLogin(agent, user)
 	if err == nil && agent == "codex" && from != "" {
@@ -1780,8 +1775,6 @@ func ForgetLogin(agent, user string) error {
 		return forgetCopilotLogin(user)
 	case ChatGPTAPIID:
 		return forgetSIWCLogin(user)
-	case "gemini", "antigravity":
-		return forgetGoogleLogin(agent, user)
 	}
 	if agent == "codex" || agent == "claude" {
 		// the account the agent is signed in to, with another saved: the
