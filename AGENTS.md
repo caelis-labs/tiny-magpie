@@ -2,9 +2,9 @@
 
 Read `docs/tiny-scope.md`, `UPSTREAM.md` and `UPSTREAM.json` first. Preserve retained model and plugin protocols. Do not reintroduce removed products during upstream merges, use upstream app update channels, or test against live Agent/Magpie state. Follow the inherited engineering guidance below; upstream release destinations are historical, not this fork's release instructions.
 
-## Low-maintenance sync policy
+## Low-maintenance maintenance policy
 
-Merge complete upstream intervals and keep excluded products deleted. Trust the pinned upstream's CI for retained code that Tiny has not changed. Do not port, repair or inventory retired-product tests, duplicate upstream protocol suites, or add speculative boundary tests. Keep only `tiny_*_test.go` / `tiny-*.test.cjs` checks for Tiny behavior and demonstrated effects of a cut. Run `scripts/prune-upstream-tests.py --apply` after merging. See [test scope](docs/test-scope.md). Resolve conflicts against the scope: never clear one by blindly taking a whole file or restoring a removed product. New upstream features that look useful but sit outside retained scope stay out by default; list them separately for maintainer confirmation.
+Tiny is now maintained independently. Do not perform routine upstream merges or keep an upstream-sync inventory workflow. Use upstream only as implementation reference when a Tiny issue needs a compatible fix; reimplement or port the smallest needed behavior against Tiny's current product contract, then validate Tiny boundaries. Do not reintroduce removed products, upstream release/update channels, or upstream-only tests. Keep only `tiny_*_test.go` / `tiny-*.test.cjs` checks for Tiny behavior and demonstrated effects of a cut. See [test scope](docs/test-scope.md). Any future deliberate upstream-derived port must be reviewed as a standalone Tiny change with explicit scope and security review.
 
 ## Release completion and bandwidth
 

@@ -70,12 +70,12 @@ var (
 	antigravityVersionURL = "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/manifest/latest-arm64-mac.yml"
 )
 
+// OAuth client credentials are supplied by the distributor or operator rather
+// than committed to the fork. Google client IDs are public, but keeping both
+// values out of source avoids secret-scanning alerts and makes rotation possible.
 var geminiApp = googleApp{
 	agent: "gemini", name: "Gemini CLI", icon: "geminicli-color", website: "https://github.com/google-gemini/gemini-cli",
-	// Gemini CLI's own OAuth client, an installed app's (its "secret" is
-	// no secret: it ships in the CLI)
-	clientID:     "681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com",
-	clientSecret: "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",
+	clientID: os.Getenv("TINY_GEMINI_GOOGLE_CLIENT_ID"), clientSecret: os.Getenv("TINY_GEMINI_GOOGLE_CLIENT_SECRET"),
 	scopes: []string{"https://www.googleapis.com/auth/cloud-platform",
 		"https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/userinfo.profile"},
 	callback: "/oauth2callback", loopback: "127.0.0.1",
@@ -83,8 +83,7 @@ var geminiApp = googleApp{
 
 var antigravityApp = googleApp{
 	agent: "antigravity", name: "Antigravity", icon: "antigravity-color", website: "https://antigravity.google",
-	clientID:     "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
-	clientSecret: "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",
+	clientID: os.Getenv("TINY_ANTIGRAVITY_GOOGLE_CLIENT_ID"), clientSecret: os.Getenv("TINY_ANTIGRAVITY_GOOGLE_CLIENT_SECRET"),
 	scopes: []string{"https://www.googleapis.com/auth/cloud-platform",
 		"https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/userinfo.profile",
 		"https://www.googleapis.com/auth/cclog", "https://www.googleapis.com/auth/experimentsandconfigs"},
