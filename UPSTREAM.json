@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/yetone/magpie.git",
-  "base": "272fec97e3d0c251bb3b8d26f888f1b27f52f799",
+  "base": "e27afc92f629d5d35b6d8f38e5363de3edb8d884",
   "retainedBuiltins": [
     "budget",
     "gateway",
