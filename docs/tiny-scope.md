@@ -55,3 +55,9 @@ replacement accounting implementation. Native authenticated Codex passthrough
 keeps upstream request semantics, while explicit account caps still use routing;
 Codex requests can use existing account credits once the included allowance is exhausted.
 Account and window caps, gateway key restrictions, and the per-account Use credits preference continue to apply.
+
+## Google subscription boundary
+
+Tiny does not expose or proxy Gemini CLI or Antigravity as built-in subscriptions.
+Generic Gemini API, Vertex AI, local Gemini CLI application wiring, and local agy
+application wiring remain supported.
